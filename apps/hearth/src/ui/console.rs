@@ -293,6 +293,8 @@ fn game_actions(app: &App, g: &GameRow) -> Vec<Entry> {
         v.push(Entry { label: "Pause".into(), on_confirm: Some(Message::Downloads(D::Pause(g.id))) });
     } else if g.provider == ProviderId::Steam && g.install.is_none() {
         v.push(Entry { label: "Install".into(), on_confirm: Some(Message::Downloads(D::Start(g.id))) });
+    } else if g.provider == ProviderId::Epic && g.install.is_none() {
+        v.push(Entry { label: "Not installed".into(), on_confirm: None });
     } else if g.installed_here() {
         v.push(Entry { label: "Play".into(), on_confirm: Some(Message::Play(P::Play(g.id))) });
     } else {

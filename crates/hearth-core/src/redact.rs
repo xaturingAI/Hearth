@@ -3,7 +3,10 @@
 
 use std::fmt;
 
-#[derive(Clone, PartialEq, Eq)]
+/// Serde reads and writes the inner value as is (it is only hidden from
+/// `Debug`/`Display`), so tokens can come straight from JSON answers.
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
 pub struct Redacted<T>(pub T);
 
 impl<T> Redacted<T> {

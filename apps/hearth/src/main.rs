@@ -13,6 +13,8 @@
 
 mod context;
 mod doctor;
+mod epic;
+mod epic_cli;
 mod launch;
 mod library_cli;
 mod library_sync;
@@ -65,6 +67,11 @@ enum Command {
         #[command(subcommand)]
         action: SteamAction,
     },
+    /// Epic Games account: sign in from the browser, status, sign out.
+    Epic {
+        #[command(subcommand)]
+        action: EpicAction,
+    },
     /// Start a game or app and wait until it exits (records playtime).
     Launch {
         /// Steam appid, local id, or (part of) the title.
@@ -101,6 +108,25 @@ enum Command {
         #[command(subcommand)]
         action: LibraryAction,
     },
+}
+
+#[derive(Debug, Subcommand)]
+enum EpicAction {
+    /// Who is signed in (checked with Epic) and how many games.
+    Status,
+    /// Sign in on epicgames.com in your browser; Hearth notices by itself.
+    Login {
+        /// Only print the link, do not open the browser.
+        #[arg(long)]
+        no_browser: bool,
+    },
+    /// Sign in with the code Epic shows (fallback): without an argument,
+    /// prints the page to open.
+    Code { pasted: Option<String> },
+    /// Sign out and forget the saved sign-in.
+    Logout,
+    /// Load the owned Epic library into Hearth.
+    Sync,
 }
 
 #[derive(Debug, Subcommand)]
@@ -278,6 +304,16 @@ fn main() -> anyhow::Result<()> {
                 SteamAction::Owns { appid } => steam_cli::owns(&ctx, appid),
                 SteamAction::Install { game, library } => steam_cli::install(&ctx, &game, library),
                 SteamAction::Verify { game } => steam_cli::install(&ctx, &game, None),
+            }
+        }
+        Some(Command::Epic { action }) => {
+            let mut ctx = context::Context::open()?;
+            match action {
+                EpicAction::Status => epic_cli::status(&ctx),
+                EpicAction::Login { no_browser } => epic_cli::login(&mut ctx, !no_browser),
+                EpicAction::Code { pasted } => epic_cli::code(&mut ctx, pasted),
+                EpicAction::Logout => epic_cli::logout(&ctx),
+                EpicAction::Sync => epic_cli::sync_cmd(&mut ctx),
             }
         }
         Some(Command::Launch { game }) => {

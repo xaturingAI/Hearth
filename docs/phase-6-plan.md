@@ -1,6 +1,36 @@
 # Phase 6 plan: Epic Games Store (sign-in, library, install, launch)
 
-Status: **plan, waiting for the user's OK** (2026-12-12). No Epic code yet.
+Status: **6a + 6b built 2026-12-12** (sign-in, library, art). 6c–6e next.
+
+## Decisions (2026-12-12)
+
+- User approved the plan and chose **automatic browser sign-in**: Epic's
+  device authorization. Only some Epic clients may start it (live check:
+  the launcher client gets `unsupported_grant_type`), so step 1 uses the
+  Fortnite Switch client (`98f7e42c…`, EpicResearch `auth_clients.md`) and
+  the session is swapped for a launcher session with an exchange code, then
+  the Switch session is ended. Fallback: the code way (Legendary style).
+- Live answers recorded: `deviceAuthorization` returns `user_code`,
+  `device_code`, `verification_uri_complete`
+  (`https://www.epicgames.com/activate?userCode=…`), `expires_in` 600,
+  `interval` 10; polling before confirmation gives
+  `errors.com.epicgames.account.oauth.authorization_pending`; a bad device
+  code gives `errors.com.epicgames.common.oauth.invalid_grant`.
+
+## Built (6a + 6b)
+
+- `crates/providers/hearth-epic`: `Client` (device sign-in, code sign-in,
+  refresh, verify, exchange code, end session), `library` (library items
+  with paging, Windows assets, catalog, Legendary's filters, art picks).
+- `apps/hearth/src/epic.rs`: saved sign-in (refresh token only, key
+  `epic:session`), one refresher per process, library sync into `games`
+  (`provider='epic'`) with catalog cache in `epic_games`.
+- Accounts page Epic card (`ui/epic.rs`): notice once, Sign in with Epic
+  Games → browser → Hearth notices → verifies with Epic → loads games.
+  Code way, Cancel, Sign out, ended sign-in shown as "sign in again".
+- CLI `hearth epic status|login|code|logout|sync`; `--doctor` Epic line.
+- Art jobs now carry their store (cache under `art/epic/…`).
+
 
 Goal: Hearth signs into Steam *and* Epic at the same time, shows Epic games
 in the same library (greyed when not installed), installs them, and plays
@@ -31,7 +61,7 @@ Hearth shows the own-risk notice once, as the hard rules ask.
 
 ## Steps (one at a time, each finished and shown before the next)
 
-**6a. Sign-in (backend + Accounts UI + CLI).** New crate
+**6a. Sign-in (backend + Accounts UI + CLI).** (built) New crate
 `crates/providers/hearth-epic`: auth client, token refresh, session verify.
 Refresh token only goes into `hearth-secrets` (never a password; tokens
 redacted in logs). UI: an Epic card next to Steam on Accounts (desktop and
@@ -82,18 +112,10 @@ separately.
 
 ## Schema change (migration `0004_epic.sql`)
 
-```
-CREATE TABLE epic_games (
-    app_name          TEXT PRIMARY KEY,   -- = games.provider_game_id
-    namespace         TEXT NOT NULL,
-    catalog_item_id   TEXT NOT NULL,
-    requires_ot       INTEGER NOT NULL DEFAULT 0,
-    can_run_offline   INTEGER NOT NULL DEFAULT 0,
-    build_version     TEXT,              -- installed build, for updates
-    launch_exe        TEXT,              -- from the manifest
-    launch_args       TEXT               -- extra args from the manifest
-);
-```
+`epic_games`: app name, namespace, catalog id, title, kind
+(game/app/dlc/mod), latest Windows build, requires_ot, can_run_offline,
+art JSON, developer, installed build / launch exe / args (install step),
+catalog_fetched_at. See the migration file.
 Accounts use the existing `accounts` table (`provider='epic'`).
 
 ## How we prove it is 100%

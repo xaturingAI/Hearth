@@ -1,0 +1,21 @@
+[package]
+name = "hearth-epic"
+description = "Epic Games Store for Hearth: browser sign-in, owned library, catalog art"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+# All of these are already in Hearth's dependency tree.
+[dependencies]
+hearth-core = { version = "0.1.0", path = "../../hearth-core" }
+reqwest = { version = "0.13", features = ["json", "form", "query"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1"
+thiserror = "2.0.21"
+tokio = { version = "1.54.1", features = ["time", "macros"] }
+tracing = "0.1.44"
+url = "2"
+
+[dev-dependencies]
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }

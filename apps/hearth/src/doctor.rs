@@ -256,7 +256,19 @@ fn library_section(db: &Database, paths: &Paths) -> Section {
             let offline = games.iter().filter(|g| g.install.as_ref().is_some_and(|i| i.offline)).count();
             let local = games.iter().filter(|g| g.provider == ProviderId::Local).count();
             let no_art = games.iter().filter(|g| g.art.capsule.is_none()).count();
-            s.add(Level::Info, format!("{} entries: {owned} owned on Steam, {installed} installed, {local} added by you", games.len()));
+            let epic = games.iter().filter(|g| g.owned && g.provider == ProviderId::Epic).count();
+            s.add(Level::Info, format!("{} entries: {owned} owned on Steam, {epic} on Epic, {installed} installed, {local} added by you", games.len()));
+            match crate::epic::account(db) {
+                Some(a) if a.state == hearth_core::models::AuthState::SignedIn => {
+                    s.add(Level::Ok, format!("Epic Games: signed in as {}", a.display_name.unwrap_or_default()));
+                }
+                Some(a) if a.state == hearth_core::models::AuthState::Expired => {
+                    s.add(Level::Warn, format!("Epic Games: the sign-in for {} has ended; run hearth epic login", a.display_name.unwrap_or_default()));
+                }
+                _ => {
+                    s.add(Level::Info, "Epic Games: not signed in (Accounts page or hearth epic login)".to_owned());
+                }
+            }
             if offline > 0 {
                 s.add(Level::Info, format!("{offline} installed on drives that are not mounted"));
             }

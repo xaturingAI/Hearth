@@ -46,6 +46,7 @@ pub struct LocalEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArtJob {
     pub game_id: i64,
+    pub provider: ProviderId,
     pub provider_game_id: String,
     pub slot: ArtSlot,
     pub url: String,
@@ -339,19 +340,19 @@ impl Database {
     /// Capsules first (the grid needs them), then the rest.
     pub fn art_to_fetch(&self) -> Result<Vec<ArtJob>, DbError> {
         let mut st = self.connection().prepare(
-            "SELECT a.game_id, g.provider_game_id, a.slot, a.url FROM artwork a JOIN games g ON g.id = a.game_id
+            "SELECT a.game_id, g.provider_game_id, a.slot, a.url, g.provider FROM artwork a JOIN games g ON g.id = a.game_id
              WHERE a.source = 'store' AND a.cache_path IS NULL AND a.url IS NOT NULL
                AND NOT EXISTS (SELECT 1 FROM art_misses m WHERE m.url = a.url AND m.until > ?1)
              ORDER BY CASE a.slot WHEN 'capsule' THEN 0 WHEN 'icon' THEN 1 ELSE 2 END, g.sort_title",
         )?;
         let rows = st.query_map(params![unix_now()], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?))
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?))
         })?;
         let mut out = Vec::new();
         for row in rows {
-            let (game_id, provider_game_id, slot, url) = row?;
-            if let Ok(slot) = slot.parse() {
-                out.push(ArtJob { game_id, provider_game_id, slot, url });
+            let (game_id, provider_game_id, slot, url, provider) = row?;
+            if let (Ok(slot), Ok(provider)) = (slot.parse(), provider.parse()) {
+                out.push(ArtJob { game_id, provider, provider_game_id, slot, url });
             }
         }
         Ok(out)

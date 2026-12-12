@@ -30,6 +30,10 @@ pub enum Progress {
 #[derive(Debug, Clone, Default)]
 pub struct Report {
     pub owned: Option<usize>,
+    /// Epic games and apps listed (None: not signed in to Epic).
+    pub epic: Option<usize>,
+    /// The Epic sign-in ended during this sync (sign in again).
+    pub epic_signed_out: bool,
     pub installed: usize,
     pub offline: usize,
     pub art: ArtReport,
@@ -49,6 +53,9 @@ impl std::fmt::Display for Report {
         match self.owned {
             Some(n) => write!(f, "{n} owned on Steam")?,
             None => write!(f, "Steam library skipped (not signed in)")?,
+        }
+        if let Some(n) = self.epic {
+            write!(f, ", {n} on Epic")?;
         }
         write!(f, ", {} installed", self.installed)?;
         if self.offline > 0 {
@@ -123,6 +130,27 @@ pub async fn run(input: SyncInput, progress: UnboundedSender<Progress>) -> anyho
                 db.set_store_art(ProviderId::Steam, &art)?;
             }
             Err(e) => report.warnings.push(format!("Steam library: {e}")),
+        }
+    }
+
+    // 1b. Owned Epic games (their art is fetched with the rest below).
+    if crate::epic::account(&db).is_some_and(|a| a.state == AuthState::SignedIn) {
+        step("Getting your Epic Games library…");
+        match crate::epic::sync_library(&mut db, &secrets).await {
+            Ok(r) => {
+                report.epic = Some(r.listed);
+                if r.catalog_failed > 0 {
+                    report.warnings.push(format!("Epic: {} games without details yet (tried again next sync)", r.catalog_failed));
+                }
+            }
+            Err(e) if e.is_signed_out() => {
+                if let Some(a) = crate::epic::account(&db) {
+                    db.upsert_account(&hearth_core::db::AccountRow { state: AuthState::Expired, ..a })?;
+                }
+                report.epic_signed_out = true;
+                report.warnings.push("Epic: your sign-in has ended; sign in again on Accounts".into());
+            }
+            Err(e) => report.warnings.push(format!("Epic library: {e}")),
         }
     }
 
@@ -262,7 +290,7 @@ pub async fn fetch_art(
         }
         anyhow::Ok(r)
     };
-    let fetch = async move { cache.fetch_many(ProviderId::Steam, jobs, tx).await };
+    let fetch = async move { cache.fetch_many(jobs, tx).await };
     let ((), report) = tokio::join!(fetch, record);
     report
 }

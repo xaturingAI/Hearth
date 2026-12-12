@@ -11,6 +11,7 @@ pub(crate) mod fomod;
 pub(crate) mod mods;
 pub(crate) mod nexus;
 mod steam;
+mod epic;
 pub(crate) mod tricks;
 
 use crate::context::Context;
@@ -84,6 +85,9 @@ pub struct App {
     mini: bool,
     page: Page,
     steam: steam::Steam,
+    epic: epic::Epic,
+    /// A sync was asked for while one ran: run again when it ends.
+    sync_again: bool,
     games: Vec<GameRow>,
     lib: library::LibraryView,
     add: add::AddForm,
@@ -137,6 +141,7 @@ pub struct App {
 pub enum Message {
     Nav(Page),
     Steam(steam::Msg),
+    Epic(epic::Msg),
     Lib(library::Msg),
     Add(add::Msg),
     Game(game::Msg),
@@ -223,6 +228,8 @@ impl App {
             mini,
             page: Page::Library,
             steam: steam::Steam::signed_out(None),
+            epic: epic::Epic::SignedOut { error: None },
+            sync_again: false,
             games,
             lib: library::LibraryView::default(),
             add: add::AddForm::default(),
@@ -250,6 +257,7 @@ impl App {
             nexus: nexus::Nexus::default(),
         };
         app.nexus = nexus::Nexus::load(&app.ctx.secrets);
+        app.epic = epic::Epic::from_db(&app.ctx.db);
         app.transfers = hearth_core::downloads::Downloads::load(&app.ctx.paths.data_dir.join("downloads.json"));
         app.load_theme();
         app.known_grey();
@@ -279,7 +287,7 @@ impl App {
     }
 
     /// Debug aid for checking the UI without a screenshot tool:
-    /// `HEARTH_SCREENSHOT=/tmp/x.png [HEARTH_SCREENSHOT_PAGE=list|game:<appid>|tricks:<appid>|console:<appid>|accounts|add]`.
+    /// `HEARTH_SCREENSHOT=/tmp/x.png [HEARTH_SCREENSHOT_PAGE=list|game:<appid>|tricks:<appid>|console:<appid>|accounts|accounts-epic|add]`.
     fn debug_screenshot_setup(&mut self) -> Task<Message> {
         if std::env::var_os("HEARTH_SCREENSHOT").is_none() {
             return Task::none();
@@ -298,6 +306,13 @@ impl App {
         match std::env::var("HEARTH_SCREENSHOT_PAGE").as_deref() {
             Ok("list") => self.lib = library::LibraryView::list_mode(),
             Ok("accounts") => self.page = Page::Accounts,
+            Ok("accounts-epic") => {
+                // Starts a real Epic device sign-in (the browser is not
+                // opened in screenshot mode) and shoots the waiting card.
+                self.page = Page::Accounts;
+                let shot = Task::perform(tokio::time::sleep(std::time::Duration::from_secs(5)), |_| Message::Shot);
+                return Task::batch([self.update(Message::Epic(epic::Msg::SignIn)), shot]);
+            }
             Ok("modshome") => self.page = Page::ModsHome,
             Ok("toconsole") => {
                 let shot = Task::perform(tokio::time::sleep(std::time::Duration::from_secs(8)), |_| Message::Shot);
@@ -539,6 +554,7 @@ impl App {
 
     fn start_sync(&mut self) -> Task<Message> {
         if self.sync.is_some() {
+            self.sync_again = true;
             return Task::none();
         }
         self.sync = Some(SyncStatus { step: "Starting…".into(), art: None });
@@ -568,6 +584,7 @@ impl App {
         match message {
             Message::Nav(page) => return self.open(page),
             Message::Steam(m) => return steam::update(self, m),
+            Message::Epic(m) => return epic::update(self, m),
             Message::Lib(m) => return library::update(self, m),
             Message::Add(m) => return add::update(self, m),
             Message::Game(m) => return game::update(self, m),
@@ -768,6 +785,7 @@ impl App {
             Message::SyncDone(r) => {
                 self.sync = None;
                 self.reload();
+                epic::after_sync(self);
                 let grey = self.grey_task();
                 self.sync_note = Some(match r {
                     Ok((summary, warnings)) => {
@@ -778,6 +796,9 @@ impl App {
                     }
                     Err(e) => format!("Sync failed: {e}"),
                 });
+                if std::mem::take(&mut self.sync_again) {
+                    return Task::batch([grey, self.start_sync()]);
+                }
                 return grey;
             }
             Message::PageArt(r) => match r {

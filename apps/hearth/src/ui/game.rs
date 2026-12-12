@@ -263,6 +263,7 @@ fn play_button<'a>(app: &'a App, g: &'a GameRow) -> Element<'a, Message> {
     let (label, enabled) = match (&g.provider, &g.install) {
         (ProviderId::Steam, Some(i)) if i.offline => ("Drive offline", false),
         (ProviderId::Steam, Some(_)) => ("Play", true),
+        (ProviderId::Epic, None) => ("Not installed", false),
         _ => ("Play", g.target.is_some()),
     };
     let b = button(text(label).size(18)).padding([10, 28]);
@@ -366,7 +367,7 @@ pub fn view<'a>(app: &'a App, g: &'a GameRow) -> Element<'a, Message> {
 
     let mut list: Vec<(&'static str, String)> = Vec::new();
     let mut fact = |k: &'static str, v: String| list.push((k, v));
-    fact("Store", format!("{} {}", match g.provider { ProviderId::Steam => "Steam app", ProviderId::Local => "Local entry", p => p.as_str() }, if g.provider == ProviderId::Local { String::new() } else { g.provider_game_id.clone() }));
+    fact("Store", format!("{} {}", match g.provider { ProviderId::Steam => "Steam app", ProviderId::Epic => "Epic Games", ProviderId::Local => "Local entry", p => p.as_str() }, if g.provider == ProviderId::Local { String::new() } else { g.provider_game_id.clone() }));
     fact("Category", g.category.as_str().to_owned());
     let pt = playtime(g.playtime_minutes);
     fact("Playtime", if pt.is_empty() { "never played".into() } else { pt });
@@ -384,6 +385,7 @@ pub fn view<'a>(app: &'a App, g: &'a GameRow) -> Element<'a, Message> {
             }
         }
         None if g.provider == ProviderId::Steam => fact("Installed", "no".into()),
+        None if g.provider == ProviderId::Epic => fact("Installed", "no (installing Epic games from Hearth is the next step)".into()),
         None => {}
     }
     if let Some(t) = &g.target {

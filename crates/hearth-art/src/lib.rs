@@ -105,14 +105,14 @@ impl ArtCache {
 
     /// Fetches `jobs` with `PARALLEL` downloads at a time; each result is
     /// sent on `done` as it finishes. Returns when all are done.
-    pub async fn fetch_many(&self, provider: ProviderId, jobs: Vec<ArtJob>, done: mpsc::UnboundedSender<(ArtJob, Outcome)>) {
+    pub async fn fetch_many(&self, jobs: Vec<ArtJob>, done: mpsc::UnboundedSender<(ArtJob, Outcome)>) {
         let gate = Arc::new(Semaphore::new(PARALLEL));
         let mut set = tokio::task::JoinSet::new();
         for job in jobs {
             let (cache, gate, done) = (self.clone(), gate.clone(), done.clone());
             set.spawn(async move {
                 let Ok(_permit) = gate.acquire_owned().await else { return };
-                let out = cache.fetch(provider, &job).await;
+                let out = cache.fetch(job.provider, &job).await;
                 let _ = done.send((job, out));
             });
         }
@@ -263,7 +263,7 @@ mod tests {
     }
 
     fn job(slot: ArtSlot, url: String) -> ArtJob {
-        ArtJob { game_id: 1, provider_game_id: "1928420".into(), slot, url }
+        ArtJob { game_id: 1, provider: ProviderId::Steam, provider_game_id: "1928420".into(), slot, url }
     }
 
     #[tokio::test]
@@ -299,10 +299,10 @@ mod tests {
         let cache = ArtCache::new(dir.path()).unwrap();
         let url = serve(200, "image/png", png(10, 10)).await;
         let jobs: Vec<ArtJob> = (0..10)
-            .map(|i| ArtJob { game_id: i, provider_game_id: i.to_string(), slot: ArtSlot::Icon, url: url.clone() })
+            .map(|i| ArtJob { game_id: i, provider: ProviderId::Steam, provider_game_id: i.to_string(), slot: ArtSlot::Icon, url: url.clone() })
             .collect();
         let (tx, mut rx) = mpsc::unbounded_channel();
-        cache.fetch_many(ProviderId::Steam, jobs, tx).await;
+        cache.fetch_many(jobs, tx).await;
         let mut n = 0;
         while let Ok((_, out)) = rx.try_recv() {
             assert!(matches!(out, Outcome::Cached { .. }));

@@ -12,6 +12,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0001_initial.sql"),
     include_str!("../migrations/0002_library.sql"),
     include_str!("../migrations/0003_steam_direct.sql"),
+    include_str!("../migrations/0004_epic.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]
@@ -191,7 +192,7 @@ mod tests {
             .connection()
             .query_row("SELECT count(*) FROM sqlite_master WHERE type = 'table'", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(tables, 14);
+        assert_eq!(tables, 15); // 0004 added epic_games
     }
 
     #[test]

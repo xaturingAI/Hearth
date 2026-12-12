@@ -7,6 +7,7 @@ pub mod auth;
 pub mod config;
 pub mod db;
 pub mod downloads;
+pub mod epic;
 pub mod library;
 pub mod models;
 pub mod paths;

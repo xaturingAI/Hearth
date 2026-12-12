@@ -13,6 +13,7 @@ reqwest = "0.13"
 hearth-core = { version = "0.1.0", path = "../../crates/hearth-core" }
 hearth-input = { version = "0.1.0", path = "../../crates/hearth-input" }
 hearth-mods = { version = "0.1.0", path = "../../crates/hearth-mods" }
+hearth-epic = { version = "0.1.0", path = "../../crates/providers/hearth-epic" }
 hearth-nexus = { version = "0.1.0", path = "../../crates/providers/hearth-nexus" }
 hearth-theme = { version = "0.1.0", path = "../../crates/hearth-theme" }
 hearth-platform = { version = "0.1.0", path = "../../crates/hearth-platform" }
@@ -26,6 +27,7 @@ iced_runtime = "0.14"
 image = { version = "0.25", default-features = false, features = ["png"] }
 libc = "0.2"
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1"
 steam-vent = "0.5.0"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "process", "time"] }

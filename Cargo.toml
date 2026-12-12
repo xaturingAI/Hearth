@@ -11,6 +11,7 @@ members = [
     "crates/hearth-mods",
     "crates/providers/hearth-steam",
     "crates/providers/hearth-nexus",
+    "crates/providers/hearth-epic",
     "apps/hearth",
 ]
 

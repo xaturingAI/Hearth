@@ -196,7 +196,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     .padding(20)
     .width(Length::Fill)
     .style(container::rounded_box);
-    scrollable(container(column![text("Accounts").size(26), body, super::nexus::card(app), client].spacing(20).max_width(520)).padding(32)).into()
+    scrollable(container(column![text("Accounts").size(26), body, super::epic::card(app), super::nexus::card(app), client].spacing(20).max_width(520)).padding(32)).into()
 }
 
 /// One-line account state for other pages.

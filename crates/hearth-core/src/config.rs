@@ -92,6 +92,8 @@ impl Default for ConsoleConfig {
 pub struct NoticesConfig {
     /// "Store APIs are unofficial; use at your own risk."
     pub unofficial_api: bool,
+    /// The same notice for the Epic Games Store.
+    pub epic_api: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
