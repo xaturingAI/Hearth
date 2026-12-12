@@ -77,6 +77,10 @@ enum Command {
     Launch {
         /// Steam appid, local id, or (part of) the title.
         game: String,
+        /// Test: `hearth` = start a Steam game with Hearth's own steamclient
+        /// (docs/steam-client-plan.md milestone 1).
+        #[arg(long, hide = true)]
+        steamclient: Option<String>,
     },
     /// Wine tools for a game's prefix: winetricks verbs, winecfg, regedit,
     /// running an installer (Steam games: like protontricks).
@@ -358,9 +362,9 @@ fn main() -> anyhow::Result<()> {
                 EpicAction::Manifest { app_name, dir } => epic_cli::manifest(&ctx, &app_name, dir.as_deref()),
             }
         }
-        Some(Command::Launch { game }) => {
+        Some(Command::Launch { game, steamclient }) => {
             let mut ctx = context::Context::open()?;
-            library_cli::launch(&mut ctx, &game)
+            library_cli::launch(&mut ctx, &game, steamclient.as_deref() == Some("hearth"))
         }
         Some(Command::Tricks { game, action }) => {
             use hearth_runners::tricks::Tool;

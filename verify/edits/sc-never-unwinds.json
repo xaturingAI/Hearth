@@ -1,0 +1,8 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/lib.rs",
+  "find": "std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or(fallback)",
+  "replace": "std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|p| std::panic::resume_unwind(p))",
+  "why": "panic escapes"
+ }
+]

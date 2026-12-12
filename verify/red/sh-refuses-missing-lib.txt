@@ -1,0 +1,24 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --lib refuses_without_the_library
+# defect: crates/hearth-steamclient/src/home.rs:18 edit: missing library accepted
+# exit: 101
+# digest: 0471e7dbde90fa89
+FAIL  sh-refuses-missing-lib. a planted defect made the check fail at crates/hearth-steamclient/src/home.rs:18: edit: missing library accepted (exit 101)
+running 1 test
+home::tests::refuses_without_the_library --- FAILED
+
+failures:
+
+---- home::tests::refuses_without_the_library stdout ----
+
+thread 'home::tests::refuses_without_the_library' (193952) panicked at crates/hearth-steamclient/src/home.rs:151:9:
+No such file or directory (os error 2)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    home::tests::refuses_without_the_library
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p hearth-steamclient --lib`

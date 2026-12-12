@@ -1,0 +1,26 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --lib create_interface_answers_nothing_and_logs
+# defect: crates/hearth-steamclient/src/lib.rs:176 edit: return code reports success
+# exit: 101
+# digest: 075b384aebd794d3
+FAIL  sc-answers-nothing. a planted defect made the check fail at crates/hearth-steamclient/src/lib.rs:176: edit: return code reports success (exit 101)
+running 1 test
+tests::create_interface_answers_nothing_and_logs --- FAILED
+
+failures:
+
+---- tests::create_interface_answers_nothing_and_logs stdout ----
+
+thread 'tests::create_interface_answers_nothing_and_logs' (184509) panicked at crates/hearth-steamclient/src/lib.rs:264:13:
+assertion `left == right` failed
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::create_interface_answers_nothing_and_logs
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p hearth-steamclient --lib`

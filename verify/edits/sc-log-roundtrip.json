@@ -1,0 +1,38 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/lib.rs",
+  "find": "' ' => o.push_str(\"\\\\s\"),",
+  "replace": "' ' => o.push(' '),",
+  "why": "space not escaped"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/lib.rs",
+  "find": "'\\n' => o.push_str(\"\\\\n\"),",
+  "replace": "'\\n' => o.push('\\n'),",
+  "why": "newline not escaped"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/lib.rs",
+  "find": "if s.is_empty() || s == \"-\" {",
+  "replace": "if s.is_empty() {",
+  "why": "\"-\" collides with null"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/lib.rs",
+  "find": "            's' => out.push(' '),",
+  "replace": "            's' => out.push('s'),",
+  "why": "\\s read back wrong"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/lib.rs",
+  "find": "        if c != '\\\\' {\n            out.push(c);",
+  "replace": "        if c != '/' {\n            out.push(c);",
+  "why": "escape char wrong"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/lib.rs",
+  "find": "            _ => return None,\n        }\n    }\n    Some((f.to_owned(), Some(out)))",
+  "replace": "            other => out.push(other),\n        }\n    }\n    Some((f.to_owned(), Some(out)))",
+  "why": "bad escapes accepted"
+ }
+]

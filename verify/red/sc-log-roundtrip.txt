@@ -1,0 +1,26 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --lib log_lines_round_trip
+# defect: crates/hearth-steamclient/src/lib.rs:79 edit: space not escaped
+# exit: 101
+# digest: 266c75b0ef8061a3
+FAIL  sc-log-roundtrip. a planted defect made the check fail at crates/hearth-steamclient/src/lib.rs:79: edit: space not escaped (exit 101)
+running 1 test
+tests::log_lines_round_trip --- FAILED
+
+failures:
+
+---- tests::log_lines_round_trip stdout ----
+
+thread 'tests::log_lines_round_trip' (185583) panicked at crates/hearth-steamclient/src/lib.rs:309:17:
+assertion `left == right` failed: CreateInterface " " -> "CreateInterface  "
+  left: None
+ right: Some(("CreateInterface", Some(" ")))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    tests::log_lines_round_trip
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p hearth-steamclient --lib`

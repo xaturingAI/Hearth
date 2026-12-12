@@ -1,0 +1,20 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/home.rs",
+  "find": "replace_link(&lib, &sdk64.join(\"steamclient.so\"))?;",
+  "replace": "replace_link(&real.join(\".steam/sdk64/steamclient.so\"), &sdk64.join(\"steamclient.so\"))?;",
+  "why": "points at Valve's client"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/home.rs",
+  "find": "        if name == \".steam\" {\n            continue;\n        }\n        wanted",
+  "replace": "        if name == \".nothing\" {\n            continue;\n        }\n        wanted",
+  "why": "real .steam mirrored over Hearth's"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/home.rs",
+  "find": "        replace_link(&e.path(), &dir.join(&name))?;",
+  "replace": "        let _ = e.path();",
+  "why": "home not mirrored"
+ }
+]

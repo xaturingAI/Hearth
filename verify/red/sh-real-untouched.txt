@@ -1,0 +1,31 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --lib home::
+# defect: crates/hearth-steamclient/src/home.rs:32 edit: writes into the real ~/.steam
+# exit: 101
+# digest: c652e07f8d82d640
+FAIL  sh-real-untouched. a planted defect made the check fail at crates/hearth-steamclient/src/home.rs:32: edit: writes into the real ~/.steam (exit 101)
+running 3 tests
+home::tests::refresh_adds_and_drops_links --- FAILED
+home::tests::builds_a_home_that_points_at_hearth --- FAILED
+.
+failures:
+
+---- home::tests::refresh_adds_and_drops_links stdout ----
+
+thread 'home::tests::refresh_adds_and_drops_links' (193405) panicked at crates/hearth-steamclient/src/home.rs:164:34:
+called `Result::unwrap()` on an `Err` value: Custom { kind: AlreadyExists, error: "<tmp>/.tmpSIr7wi/home/.steam/sdk64/steamclient.so exists and is not a link" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+---- home::tests::builds_a_home_that_points_at_hearth stdout ----
+
+thread 'home::tests::builds_a_home_that_points_at_hearth' (193404) panicked at crates/hearth-steamclient/src/home.rs:127:43:
+called `Result::unwrap()` on an `Err` value: Custom { kind: AlreadyExists, error: "<tmp>/.tmppYb83C/home/.steam/sdk64/steamclient.so exists and is not a link" }
+
+
+failures:
+    home::tests::builds_a_home_that_points_at_hearth
+    home::tests::refresh_adds_and_drops_links
+
+test result: FAILED. 1 passed; 2 failed; 0 ignored; 0 measured; 4 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p hearth-steamclient --lib`

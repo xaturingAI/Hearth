@@ -1904,6 +1904,7 @@ dependencies = [
  "hearth-runners",
  "hearth-secrets",
  "hearth-steam",
+ "hearth-steamclient",
  "hearth-theme",
  "iced",
  "iced_runtime",
@@ -2066,6 +2067,13 @@ dependencies = [
  "tracing",
  "zip",
  "zstd",
+]
+
+[[package]]
+name = "hearth-steamclient"
+version = "0.1.0"
+dependencies = [
+ "tempfile",
 ]
 
 [[package]]

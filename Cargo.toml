@@ -9,6 +9,7 @@ members = [
     "crates/hearth-input",
     "crates/hearth-theme",
     "crates/hearth-mods",
+    "crates/hearth-steamclient",
     "crates/providers/hearth-steam",
     "crates/providers/hearth-nexus",
     "crates/providers/hearth-epic",

@@ -1,0 +1,16 @@
+[package]
+name = "hearth-steamclient"
+description = "Hearth's own steamclient.so, loaded by Proton's lsteamclient bridge (milestone 1: logs what games ask for)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+# cdylib: the steamclient.so Proton loads; rlib: tests and Hearth itself.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[dev-dependencies]
+tempfile = "3"

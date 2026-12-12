@@ -77,11 +77,11 @@ pub fn find<'a>(games: &'a [hearth_core::library::GameRow], query: &str) -> anyh
 }
 
 /// `hearth launch <query>`: starts the entry and waits until it exits.
-pub fn launch(ctx: &mut Context, query: &str) -> anyhow::Result<()> {
+pub fn launch(ctx: &mut Context, query: &str, hearth_client: bool) -> anyhow::Result<()> {
     use crate::launch::{self, Event};
     let games = ctx.db.games()?;
     let game = find(&games, query)?.clone();
-    let plan = launch::plan(&mut ctx.db, &ctx.paths, &ctx.config, &game)?;
+    let plan = if hearth_client { launch::hearth_client_plan(&mut ctx.db, &ctx.paths, &ctx.config, &game)? } else { launch::plan(&mut ctx.db, &ctx.paths, &ctx.config, &game)? };
     match &plan {
         launch::Plan::Steam { url, .. } => eprintln!("{}: {url}", game.title),
         launch::Plan::Process { spec, .. } => {

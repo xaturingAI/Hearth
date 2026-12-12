@@ -254,6 +254,12 @@ pub fn direct_status(db: &Database, game_id: i64, appid: u32) -> Result<(), Stri
         None => return Err("not checked yet (refresh the library)".into()),
         Some(false) => {}
     }
+    direct_basics(db, appid)
+}
+
+/// What every launch without the Steam client needs (launch info, Proton,
+/// libc6-shim), whether or not the game uses Steam's API.
+fn direct_basics(db: &Database, appid: u32) -> Result<(), String> {
     let info = steam_app_info(db, appid).ok_or("no launch info from Steam yet (refresh the library)")?;
     if info.windows_launches().is_empty() {
         return Err("Steam lists no Windows launch entry".into());
@@ -295,6 +301,10 @@ fn steam_direct_plan(
     cfg: &LaunchConfig,
 ) -> Result<Plan, String> {
     direct_status(db, game_id, appid)?;
+    direct_spec(db, config, appid, install_dir, cfg)
+}
+
+fn direct_spec(db: &Database, config: &Config, appid: u32, install_dir: &Path, cfg: &LaunchConfig) -> Result<Plan, String> {
     let info = steam_app_info(db, appid).ok_or("no launch info")?;
     let entry = info.windows_launches()[0].clone();
     let steamapps = install_dir.parent().and_then(Path::parent).ok_or("unexpected install path")?.to_path_buf();
@@ -321,6 +331,40 @@ fn steam_direct_plan(
     let spec = hearth_runners::launch::steam_direct(&d, &proton, Path::new(SHIM))
         .map_err(|e| e.to_string())?;
     Ok(Plan::Process { spec, runner_id: None, steam_appid: Some(appid) })
+}
+
+/// Where Hearth's steamclient library is: `$HEARTH_STEAMCLIENT_SO`, else
+/// next to the `hearth` program (`libhearth_steamclient.so`).
+pub fn steamclient_library() -> PathBuf {
+    std::env::var_os("HEARTH_STEAMCLIENT_SO").map(PathBuf::from).unwrap_or_else(|| {
+        std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("libhearth_steamclient.so"))).unwrap_or_default()
+    })
+}
+
+/// Milestone 1 of `docs/steam-client-plan.md` (test launches only): a
+/// Steam game started without the Steam client, through Proton's Steam
+/// path (no `UMU_ID`), with a `HOME` whose `.steam/sdk64/steamclient.so`
+/// is Hearth's library. Valve's ownership check still runs first (`run`).
+/// Calls are logged to `<state>/hearth/steamclient/<appid>.log`.
+pub fn hearth_client_plan(db: &mut Database, paths: &Paths, config: &Config, game: &GameRow) -> anyhow::Result<Plan> {
+    if game.provider != ProviderId::Steam {
+        anyhow::bail!("{} is not a Steam game", game.title);
+    }
+    let appid: u32 = game.provider_game_id.parse()?;
+    let install = game.install.as_ref().filter(|i| !i.offline).ok_or_else(|| anyhow::anyhow!("{} is not installed on a mounted drive", game.title))?;
+    direct_basics(db, appid).map_err(anyhow::Error::msg)?;
+    let cfg = db.launch_config(game.id)?;
+    let mut plan = direct_spec(db, config, appid, &install.path, &cfg).map_err(anyhow::Error::msg)?;
+    let Plan::Process { spec, .. } = &mut plan else { unreachable!("direct_spec makes a process plan") };
+    let real = PathBuf::from(std::env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("HOME is not set"))?);
+    let home = paths.data_dir.join("steamclient").join("home");
+    hearth_steamclient::home::build(&real, &steamclient_library(), &home)?;
+    let log = log_file(game.id).with_file_name(format!("steamclient-{appid}.log"));
+    let _ = std::fs::remove_file(&log);
+    spec.env.retain(|(k, _)| k != "UMU_ID" && k != "HOME" && k != "HEARTH_STEAMCLIENT_LOG");
+    spec.env.push(("HOME".into(), home.to_string_lossy().into_owned()));
+    spec.env.push(("HEARTH_STEAMCLIENT_LOG".into(), log.to_string_lossy().into_owned()));
+    Ok(plan)
 }
 
 /// Runs the plan to the end, reporting on `events`.

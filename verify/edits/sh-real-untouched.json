@@ -1,0 +1,14 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/home.rs",
+  "find": "    let sdk64 = steam.join(\"sdk64\");",
+  "replace": "    let sdk64 = real.join(\".steam\").join(\"sdk64\");",
+  "why": "writes into the real ~/.steam"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/home.rs",
+  "find": "    if dir.starts_with(real.join(\".steam\")) {",
+  "replace": "    if dir.starts_with(real.join(\".nothing\")) {",
+  "why": "inside ~/.steam allowed"
+ }
+]

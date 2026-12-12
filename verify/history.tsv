@@ -1,0 +1,58 @@
+ts	id	event	commit	hash	note	result
+2026-12-12T20:45:55Z	sc-answers-nothing	add	377507d	9e0324efd3100539	Milestone 1 steamclient.so answers nothing: CreateInterface returns null for null, empty, '-', spaced and non-UTF-8 names, sets the return code to IFACE_FAILED when given one, marks API call results failed, and logs each call	unchecked
+2026-12-12T20:45:55Z	sc-never-unwinds	add	377507d	9e0324efd3100539	No exported steamclient function unwinds: a panic inside guard() becomes the fallback value	unchecked
+2026-12-12T20:45:55Z	sc-log-roundtrip	add	377507d	9e0324efd3100539	Every logged call reads back as exactly the function and argument written (null vs empty vs '-' kept apart), a line never contains a newline, and malformed lines are rejected	unchecked
+2026-12-12T20:45:56Z	sc-interface-summary	add	377507d	9e0324efd3100539	interfaces_seen lists each interface named by CreateInterface, Steam_IsKnownInterface or Steam_NotifyMissingInterface exactly once, in first-seen order, ignoring other calls and broken lines	unchecked
+2026-12-12T20:45:56Z	sc-answers-nothing	run	377507d	9e0324efd3100539	exit 0, 1 s	holds
+2026-12-12T20:45:57Z	sc-never-unwinds	run	377507d	9e0324efd3100539	exit 0, 0.3 s	holds
+2026-12-12T20:45:58Z	sc-log-roundtrip	run	377507d	9e0324efd3100539	exit 0, 0.2 s	holds
+2026-12-12T20:45:58Z	sc-interface-summary	run	377507d	9e0324efd3100539	exit 0, 0.2 s	holds
+2026-12-12T20:46:12Z	sc-answers-nothing	mutate	377507d	9e0324efd3100539	killed 5, survived 0, invalid 0. 5 planted. Report in verify/mutation/sc-answers-nothing.txt	killed 5 of 5
+2026-12-12T20:46:18Z	sc-never-unwinds	mutate	377507d	9e0324efd3100539	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/sc-never-unwinds.txt	killed 1 of 1
+2026-12-12T20:46:28Z	sc-log-roundtrip	mutate	377507d	9e0324efd3100539	killed 6, survived 0, invalid 0. 6 planted. Report in verify/mutation/sc-log-roundtrip.txt	killed 6 of 6
+2026-12-12T20:46:35Z	sc-interface-summary	mutate	377507d	9e0324efd3100539	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/sc-interface-summary.txt	killed 3 of 3
+2026-12-12T20:47:27Z	sh-points-at-hearth	add	377507d	fcf830e690108523	build() gives the game a home whose .steam/sdk64/steamclient.so resolves to Hearth's library, whose .steam is Hearth's own folder, and whose every other top-level entry links to the real home entry	unchecked
+2026-12-12T20:47:27Z	sh-real-untouched	add	377507d	fcf830e690108523	build() never creates, changes or removes anything in the real home (including ~/.steam), and refuses a game home inside the real ~/.steam	unchecked
+2026-12-12T20:47:28Z	sh-refuses-missing-lib	add	377507d	fcf830e690108523	build() refuses when Hearth's library file is missing, creating nothing	unchecked
+2026-12-12T20:47:28Z	sh-stays-current	add	377507d	fcf830e690108523	Rebuilding adds links for new real entries, drops Hearth-made links to entries that are gone, keeps the user's own files, follows a moved library, and is idempotent	unchecked
+2026-12-12T20:47:36Z	sh-points-at-hearth	mutate	377507d	fcf830e690108523	killed 3, survived 1, invalid 0. 4 planted. Report in verify/mutation/sh-points-at-hearth.txt	killed 3 of 4
+2026-12-12T20:47:43Z	sh-real-untouched	mutate	377507d	fcf830e690108523	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/sh-real-untouched.txt	killed 2 of 2
+2026-12-12T20:47:50Z	sh-refuses-missing-lib	mutate	377507d	fcf830e690108523	killed 1, survived 1, invalid 0. 2 planted. Report in verify/mutation/sh-refuses-missing-lib.txt	killed 1 of 2
+2026-12-12T20:47:58Z	sh-stays-current	mutate	377507d	fcf830e690108523	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/sh-stays-current.txt	killed 3 of 3
+2026-12-12T20:48:17Z	sh-refuses-missing-lib	amend	377507d	a227d95fbaf2909d	was {"property":"build() refuses when Hearth's library file is missing, creating nothing","covers":"crates/hearth-steamclient/src/home.rs","command":"cargo test -q -p hearth-steamclient --lib refuses_without_the_library","level":"sampled"} evidence: test now also checks the error names the missing library (a planted defect was refused only by a vague canonicalize error)	unchecked
+2026-12-12T20:48:25Z	sh-points-at-hearth	mutate	377507d	a227d95fbaf2909d	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/sh-points-at-hearth.txt	killed 3 of 3
+2026-12-12T20:48:33Z	sh-refuses-missing-lib	mutate	377507d	a227d95fbaf2909d	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/sh-refuses-missing-lib.txt	killed 2 of 2
+2026-12-12T20:48:39Z	sc-answers-nothing	run	377507d	0174c06efe056849	exit 0, 0.7 s	holds
+2026-12-12T20:48:40Z	sc-answers-nothing	sync	377507d	0174c06efe056849	read: lib.rs gained 'pub mod home'; home.rs refusal test now checks the message	holds
+2026-12-12T20:48:40Z	sc-never-unwinds	run	377507d	0174c06efe056849	exit 0, 0.2 s	holds
+2026-12-12T20:48:41Z	sc-never-unwinds	sync	377507d	0174c06efe056849	read: lib.rs gained 'pub mod home'; home.rs refusal test now checks the message	holds
+2026-12-12T20:48:41Z	sc-log-roundtrip	run	377507d	0174c06efe056849	exit 0, 0.2 s	holds
+2026-12-12T20:48:42Z	sc-log-roundtrip	sync	377507d	0174c06efe056849	read: lib.rs gained 'pub mod home'; home.rs refusal test now checks the message	holds
+2026-12-12T20:48:42Z	sc-interface-summary	run	377507d	0174c06efe056849	exit 0, 0.2 s	holds
+2026-12-12T20:48:42Z	sc-interface-summary	sync	377507d	0174c06efe056849	read: lib.rs gained 'pub mod home'; home.rs refusal test now checks the message	holds
+2026-12-12T20:48:42Z	sh-points-at-hearth	run	377507d	a227d95fbaf2909d	exit 0, 0.2 s	holds
+2026-12-12T20:48:43Z	sh-points-at-hearth	sync	377507d	a227d95fbaf2909d	read: lib.rs gained 'pub mod home'; home.rs refusal test now checks the message	holds
+2026-12-12T20:48:43Z	sh-real-untouched	run	377507d	a227d95fbaf2909d	exit 0, 0.2 s	holds
+2026-12-12T20:48:44Z	sh-real-untouched	sync	377507d	a227d95fbaf2909d	read: lib.rs gained 'pub mod home'; home.rs refusal test now checks the message	holds
+2026-12-12T20:48:44Z	sh-refuses-missing-lib	run	377507d	a227d95fbaf2909d	exit 0, 0.2 s	holds
+2026-12-12T20:48:44Z	sh-refuses-missing-lib	sync	377507d	a227d95fbaf2909d	read: lib.rs gained 'pub mod home'; home.rs refusal test now checks the message	holds
+2026-12-12T20:48:44Z	sh-stays-current	run	377507d	a227d95fbaf2909d	exit 0, 0.2 s	holds
+2026-12-12T20:48:45Z	sh-stays-current	sync	377507d	a227d95fbaf2909d	read: lib.rs gained 'pub mod home'; home.rs refusal test now checks the message	holds
+2026-12-12T20:54:25Z	sh-real-untouched	mutate	377507d	774dfcdd2f48a9c2	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/sh-real-untouched.txt	killed 2 of 2
+2026-12-12T20:54:33Z	sh-refuses-missing-lib	mutate	377507d	774dfcdd2f48a9c2	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/sh-refuses-missing-lib.txt	killed 2 of 2
+2026-12-12T20:54:33Z	sc-answers-nothing	run	377507d	0174c06efe056849	exit 0, 0.9 s	holds
+2026-12-12T20:54:34Z	sc-answers-nothing	sync	377507d	0174c06efe056849	clippy: dropped a needless borrow in home.rs	holds
+2026-12-12T20:54:35Z	sc-never-unwinds	run	377507d	0174c06efe056849	exit 0, 0.3 s	holds
+2026-12-12T20:54:35Z	sc-never-unwinds	sync	377507d	0174c06efe056849	clippy: dropped a needless borrow in home.rs	holds
+2026-12-12T20:54:35Z	sc-log-roundtrip	run	377507d	0174c06efe056849	exit 0, 0.2 s	holds
+2026-12-12T20:54:36Z	sc-log-roundtrip	sync	377507d	0174c06efe056849	clippy: dropped a needless borrow in home.rs	holds
+2026-12-12T20:54:36Z	sc-interface-summary	run	377507d	0174c06efe056849	exit 0, 0.3 s	holds
+2026-12-12T20:54:37Z	sc-interface-summary	sync	377507d	0174c06efe056849	clippy: dropped a needless borrow in home.rs	holds
+2026-12-12T20:54:37Z	sh-points-at-hearth	run	377507d	774dfcdd2f48a9c2	exit 0, 0.2 s	holds
+2026-12-12T20:54:37Z	sh-points-at-hearth	sync	377507d	774dfcdd2f48a9c2	clippy: dropped a needless borrow in home.rs	holds
+2026-12-12T20:54:38Z	sh-real-untouched	run	377507d	774dfcdd2f48a9c2	exit 0, 0.2 s	holds
+2026-12-12T20:54:38Z	sh-real-untouched	sync	377507d	774dfcdd2f48a9c2	clippy: dropped a needless borrow in home.rs	holds
+2026-12-12T20:54:38Z	sh-refuses-missing-lib	run	377507d	774dfcdd2f48a9c2	exit 0, 0.3 s	holds
+2026-12-12T20:54:39Z	sh-refuses-missing-lib	sync	377507d	774dfcdd2f48a9c2	clippy: dropped a needless borrow in home.rs	holds
+2026-12-12T20:54:39Z	sh-stays-current	run	377507d	774dfcdd2f48a9c2	exit 0, 0.2 s	holds
+2026-12-12T20:54:40Z	sh-stays-current	sync	377507d	774dfcdd2f48a9c2	clippy: dropped a needless borrow in home.rs	holds

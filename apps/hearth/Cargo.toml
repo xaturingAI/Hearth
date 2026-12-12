@@ -20,6 +20,7 @@ hearth-platform = { version = "0.1.0", path = "../../crates/hearth-platform" }
 hearth-runners = { version = "0.1.0", path = "../../crates/hearth-runners" }
 hearth-secrets = { version = "0.1.0", path = "../../crates/hearth-secrets", features = ["keyring"] }
 hearth-steam = { version = "0.1.0", path = "../../crates/providers/hearth-steam" }
+hearth-steamclient = { version = "0.1.0", path = "../../crates/hearth-steamclient" }
 iced = { version = "0.14", features = ["tokio", "qr_code", "image-without-codecs"] }
 # image::allocate (pre-loading pictures) is only re-exported by iced with its
 # "image" feature, which would pull in every codec; same crate, already locked.
