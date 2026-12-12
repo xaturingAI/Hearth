@@ -21,6 +21,8 @@
 //! answers from Epic's servers.
 
 pub mod library;
+pub mod install;
+pub mod manifest;
 
 use hearth_core::redact::Redacted;
 use serde::{Deserialize, Serialize};
@@ -330,6 +332,23 @@ impl Client {
             code: Redacted<String>,
         }
         Ok(decode::<E>(status, &body)?.code)
+    }
+
+    /// The ownership token file some games want at launch (Legendary
+    /// `get_ownership_token`: form `nsCatalogItemId={ns}:{catalog id}`,
+    /// raw bytes back).
+    pub async fn ownership_token(&self, s: &Session, namespace: &str, catalog_item_id: &str) -> Result<Vec<u8>> {
+        let url = format!(
+            "https://ecommerceintegration-public-service-ecomprod02.ol.epicgames.com/ecommerceintegration/api/public/platforms/EPIC/identities/{}/ownershipToken",
+            s.account_id
+        );
+        let r = self.http.post(url).bearer_auth(s.access_token.expose()).form(&[("nsCatalogItemId", format!("{namespace}:{catalog_item_id}"))]).send().await?;
+        let status = r.status().as_u16();
+        let body = r.bytes().await?;
+        if status >= 400 {
+            return Err(decode::<serde_json::Value>(status, &body).err().unwrap_or(EpicError::Parse(format!("HTTP {status}"))));
+        }
+        Ok(body.to_vec())
     }
 
     async fn swap(&self, from: &Session, to: ClientCreds) -> Result<Session> {

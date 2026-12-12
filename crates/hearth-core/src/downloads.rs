@@ -66,6 +66,9 @@ pub enum Again {
     Nexus { game_id: i64, domain: String, mod_id: u64, file_id: u64 },
     /// The latest me3 release.
     Me3,
+    /// Epic install/update/verify of a library game (resumes where it
+    /// stopped).
+    Epic { game_id: i64 },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

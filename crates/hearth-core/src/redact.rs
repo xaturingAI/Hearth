@@ -27,6 +27,17 @@ impl<T> fmt::Display for Redacted<T> {
     }
 }
 
+/// Command-line arguments with secrets hidden (Epic's one-time
+/// `-AUTH_PASSWORD=` code), for printing or logging a launch.
+pub fn args_for_log(args: &[String]) -> Vec<String> {
+    args.iter()
+        .map(|a| match a.split_once('=') {
+            Some((k, v)) if !v.is_empty() && k.eq_ignore_ascii_case("-AUTH_PASSWORD") => format!("{k}=[redacted]"),
+            _ => a.clone(),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::Redacted;
@@ -36,5 +47,11 @@ mod tests {
         let r = Redacted("refresh-token-123".to_string());
         assert_eq!(format!("{r} {r:?}"), "[redacted] [redacted]");
         assert_eq!(r.expose(), "refresh-token-123");
+    }
+
+    #[test]
+    fn launch_args_hide_codes() {
+        let a = ["-AUTH_LOGIN=unused".to_owned(), "-AUTH_PASSWORD=abc123".to_owned(), "-AUTH_PASSWORD=".to_owned(), "-epicapp=x".to_owned()];
+        assert_eq!(super::args_for_log(&a), ["-AUTH_LOGIN=unused", "-AUTH_PASSWORD=[redacted]", "-AUTH_PASSWORD=", "-epicapp=x"]);
     }
 }

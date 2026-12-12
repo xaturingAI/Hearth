@@ -2,7 +2,23 @@
 //! the library sync turns listed rows into `games` rows.
 
 use crate::db::{Database, DbError};
-use rusqlite::params;
+use crate::library::FoundInstall;
+use crate::models::Category;
+use rusqlite::{OptionalExtension, params};
+use std::path::PathBuf;
+
+/// An Epic game installed (or linked) by Hearth.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EpicInstall {
+    pub app_name: String,
+    pub title: String,
+    pub path: PathBuf,
+    pub build: String,
+    /// Relative to `path`, as the manifest gives it.
+    pub launch_exe: String,
+    pub launch_args: String,
+    pub size_bytes: Option<u64>,
+}
 
 /// One owned Epic item as cached from the catalog.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,6 +107,62 @@ impl Database {
         Ok(())
     }
 
+    /// Records (or with `None` forgets) where an Epic game is installed.
+    pub fn set_epic_install(&mut self, app_name: &str, install: Option<&EpicInstall>) -> Result<(), DbError> {
+        match install {
+            Some(i) => self.connection().execute(
+                "UPDATE epic_games SET install_path = ?2, installed_build = ?3, launch_exe = ?4, launch_args = ?5 WHERE app_name = ?1",
+                params![app_name, i.path.to_string_lossy(), i.build, i.launch_exe, i.launch_args],
+            )?,
+            None => self.connection().execute(
+                "UPDATE epic_games SET install_path = NULL, installed_build = NULL, launch_exe = NULL, launch_args = NULL WHERE app_name = ?1",
+                params![app_name],
+            )?,
+        };
+        Ok(())
+    }
+
+    /// The install of one Epic game, if Hearth knows one.
+    pub fn epic_install(&self, app_name: &str) -> Result<Option<EpicInstall>, DbError> {
+        Ok(self
+            .connection()
+            .query_row(
+                "SELECT app_name, title, install_path, coalesce(installed_build, ''), coalesce(launch_exe, ''), coalesce(launch_args, '')
+                 FROM epic_games WHERE app_name = ?1 AND install_path IS NOT NULL",
+                params![app_name],
+                row_to_install,
+            )
+            .optional()?)
+    }
+
+    /// Every Epic install Hearth knows.
+    pub fn epic_installs(&self) -> Result<Vec<EpicInstall>, DbError> {
+        let mut st = self.connection().prepare(
+            "SELECT app_name, title, install_path, coalesce(installed_build, ''), coalesce(launch_exe, ''), coalesce(launch_args, '')
+             FROM epic_games WHERE install_path IS NOT NULL ORDER BY app_name",
+        )?;
+        let rows = st.query_map([], row_to_install)?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Epic installs as library installs (offline when the folder is gone,
+    /// e.g. its drive is not mounted), for `sync_installs`.
+    pub fn epic_found_installs(&self) -> Result<Vec<FoundInstall>, DbError> {
+        Ok(self
+            .epic_installs()?
+            .into_iter()
+            .map(|i| FoundInstall {
+                offline: !i.path.is_dir(),
+                provider_game_id: i.app_name,
+                title: i.title,
+                category: Category::Game,
+                path: i.path,
+                size_bytes: i.size_bytes,
+                version: Some(i.build),
+            })
+            .collect())
+    }
+
     /// The latest Windows build per app, without asking the catalog again.
     pub fn set_epic_builds(&mut self, builds: &[(String, Option<String>)]) -> Result<(), DbError> {
         let tx = self.conn_mut().transaction()?;
@@ -100,6 +172,18 @@ impl Database {
         tx.commit()?;
         Ok(())
     }
+}
+
+fn row_to_install(r: &rusqlite::Row<'_>) -> rusqlite::Result<EpicInstall> {
+    Ok(EpicInstall {
+        app_name: r.get(0)?,
+        title: r.get(1)?,
+        path: PathBuf::from(r.get::<_, String>(2)?),
+        build: r.get(3)?,
+        launch_exe: r.get(4)?,
+        launch_args: r.get(5)?,
+        size_bytes: None,
+    })
 }
 
 #[cfg(test)]
@@ -137,6 +221,24 @@ mod tests {
         assert_eq!(rows.len(), 2);
         assert_eq!((rows[0].app_name.as_str(), rows[0].windows_build.as_deref()), ("A", Some("1.0")));
         assert_eq!((rows[1].title.as_str(), rows[1].kind.as_str(), rows[1].requires_ot), ("Bee 2", "dlc", true));
+    }
+
+    #[test]
+    fn installs_are_recorded_and_found() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.upsert_epic(&[row("A", "Ay"), row("B", "Bee")]).unwrap();
+        let dir = std::env::temp_dir();
+        let i = EpicInstall { app_name: "A".into(), title: "Ay".into(), path: dir.clone(), build: "1.0".into(), launch_exe: "Bin/A.exe".into(), launch_args: "-x".into(), size_bytes: None };
+        db.set_epic_install("A", Some(&i)).unwrap();
+        assert_eq!(db.epic_install("A").unwrap(), Some(i));
+        assert_eq!(db.epic_install("B").unwrap(), None);
+        let found = db.epic_found_installs().unwrap();
+        assert_eq!((found.len(), found[0].offline), (1, false));
+        let gone = EpicInstall { app_name: "B".into(), title: "Bee".into(), path: "/nonexistent/hearth".into(), build: "2".into(), launch_exe: String::new(), launch_args: String::new(), size_bytes: None };
+        db.set_epic_install("B", Some(&gone)).unwrap();
+        assert!(db.epic_found_installs().unwrap().iter().any(|f| f.provider_game_id == "B" && f.offline));
+        db.set_epic_install("A", None).unwrap();
+        assert_eq!(db.epic_installs().unwrap().len(), 1);
     }
 
     #[test]

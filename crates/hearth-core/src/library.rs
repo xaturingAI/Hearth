@@ -598,6 +598,43 @@ impl Database {
         Ok(LaunchConfig { steam_mode, runner_id, prefix_id, args, env, working_dir: wd.map(PathBuf::from) })
     }
 
+    /// Hides an entry from the library (or shows it again). Nothing is
+    /// deleted: playtime, settings and the install stay.
+    pub fn set_hidden(&self, game_id: i64, hidden: bool) -> Result<(), DbError> {
+        self.connection().execute("UPDATE games SET hidden = ?2 WHERE id = ?1", params![game_id, hidden])?;
+        Ok(())
+    }
+
+    /// Entries the user hid: (id, title, store).
+    pub fn hidden_games(&self) -> Result<Vec<(i64, String, ProviderId)>, DbError> {
+        let mut st = self.connection().prepare("SELECT id, title, provider FROM games WHERE hidden = 1 ORDER BY coalesce(sort_title, lower(title))")?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, title, p) = row?;
+            out.push((id, title, p.parse().unwrap_or(ProviderId::Local)));
+        }
+        Ok(out)
+    }
+
+    /// Moves what belongs to the player from one entry to another (the
+    /// same game in another store): play sessions, favourite, and the launch
+    /// settings (runner, Wine prefix with the saves, args, env) when the
+    /// target has none of its own yet.
+    pub fn move_history(&self, from: i64, to: i64) -> Result<(), DbError> {
+        let c = self.connection();
+        c.execute("UPDATE play_sessions SET game_id = ?2 WHERE game_id = ?1", params![from, to])?;
+        c.execute("UPDATE games SET favorite = 1 WHERE id = ?2 AND (SELECT favorite FROM games WHERE id = ?1) = 1", params![from, to])?;
+        let has_own: bool = c.query_row("SELECT count(*) FROM launch_configs WHERE game_id = ?1", params![to], |r| r.get::<_, i64>(0))? > 0;
+        if !has_own {
+            let mut cfg = self.launch_config(from)?;
+            // The working folder belonged to the old entry's own program.
+            cfg.working_dir = None;
+            self.save_launch_config(to, &cfg)?;
+        }
+        Ok(())
+    }
+
     pub fn save_launch_config(&self, game_id: i64, c: &LaunchConfig) -> Result<(), DbError> {
         let args = (!c.args.is_empty()).then(|| json_array(&c.args));
         let env = (!c.env.is_empty()).then(|| {
@@ -767,6 +804,27 @@ mod tests {
         assert_eq!(also.get(&7), Some(&vec![ProviderId::Epic]));
         assert!(!also.contains_key(&3) && !also.contains_key(&6));
         assert_eq!(title_key("BioShock™ 2: Remastered"), "bioshock2remastered");
+    }
+
+    #[test]
+    fn hiding_and_moving_history() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.sync_owned(ProviderId::Epic, &[game("Ghost", "Ghostrunner")]).unwrap();
+        let local = db.add_local(&LocalEntry { title: "Ghostrunner".into(), target: "/g/Ghostrunner.exe".into(), category: Category::Game, args: vec![], working_dir: None }).unwrap();
+        let epic = db.games().unwrap().into_iter().find(|g| g.provider == ProviderId::Epic).unwrap().id;
+        let s = db.session_start(local, None).unwrap();
+        db.session_end(s, Some(0)).unwrap();
+        db.save_launch_config(local, &LaunchConfig { runner_id: None, prefix_id: None, args: vec!["-dx11".into()], env: vec![], working_dir: Some("/g".into()), steam_mode: None }).unwrap();
+        db.move_history(local, epic).unwrap();
+        let cfg = db.launch_config(epic).unwrap();
+        assert_eq!((cfg.args, cfg.working_dir), (vec!["-dx11".to_owned()], None));
+        let n: i64 = db.connection().query_row("SELECT count(*) FROM play_sessions WHERE game_id = ?1", [epic], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
+        db.set_hidden(local, true).unwrap();
+        assert!(db.games().unwrap().iter().all(|g| g.id != local));
+        assert_eq!(db.hidden_games().unwrap(), vec![(local, "Ghostrunner".to_owned(), ProviderId::Local)]);
+        db.set_hidden(local, false).unwrap();
+        assert!(db.hidden_games().unwrap().is_empty());
     }
 
     #[test]

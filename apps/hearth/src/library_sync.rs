@@ -323,9 +323,25 @@ pub fn rescan_installs(paths: &Paths, config: &Config) -> anyhow::Result<()> {
 /// Returns true when the set of installs (path or online state) changed.
 pub fn refresh_installs(paths: &Paths, config: &Config) -> anyhow::Result<bool> {
     let mut db = Database::open(&paths.database_file())?;
+    // Epic installs: online/offline follows their drive.
+    let epic_changed = {
+        let mut now: Vec<(String, bool)> = db.epic_found_installs()?.into_iter().map(|f| (f.provider_game_id, f.offline)).collect();
+        let mut stored: Vec<(String, bool)> = db
+            .games()?
+            .into_iter()
+            .filter(|g| g.provider == ProviderId::Epic)
+            .filter_map(|g| g.install.map(|i| (g.provider_game_id, i.offline)))
+            .collect();
+        now.sort();
+        stored.sort();
+        now != stored
+    };
+    if epic_changed {
+        crate::epic_install::sync_installs(&mut db)?;
+    }
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
     let Some(steam_home) = local::find_steam_home(&home, config.steam.home.as_deref()) else {
-        return Ok(false);
+        return Ok(epic_changed);
     };
     // Per Steam game: its install path and whether that drive is offline.
     type Snapshot = Vec<(i64, Option<(PathBuf, bool)>)>;
@@ -350,7 +366,7 @@ pub fn refresh_installs(paths: &Paths, config: &Config) -> anyhow::Result<bool> 
             db.set_uses_steam_api(*id, local::uses_steam_api(path))?;
         }
     }
-    Ok(before != after)
+    Ok(before != after || epic_changed)
 }
 
 /// What decides whether a rescan is worth doing: which Steam library

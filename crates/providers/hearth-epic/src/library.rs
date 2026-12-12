@@ -18,6 +18,7 @@ use std::collections::BTreeMap;
 
 const LIBRARY: &str = "https://library-service.live.use1a.on.epicgames.com/library/api/public/items";
 const ASSETS: &str = "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public/assets/Windows";
+const MANIFESTS: &str = "https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public/assets/v2/platform/Windows/namespace";
 const CATALOG: &str = "https://catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/namespace";
 
 /// One record of the library service.
@@ -269,7 +270,44 @@ pub fn art(catalog: &Value) -> Art {
     }
 }
 
+/// A build's manifest as downloaded, read, with where its chunks are.
+#[derive(Debug, Clone)]
+pub struct Build {
+    pub manifest: crate::manifest::Manifest,
+    pub raw: Vec<u8>,
+    pub base_urls: Vec<String>,
+}
+
 impl Client {
+    /// The current Windows build's manifest (Legendary `get_cdn_manifest`):
+    /// tries each manifest URL, checks the file's SHA-1 against Epic's.
+    pub async fn build(&self, s: &Session, namespace: &str, catalog_item_id: &str, app_name: &str) -> Result<Build> {
+        let url = format!("{MANIFESTS}/{namespace}/catalogItem/{catalog_item_id}/app/{app_name}/label/Live");
+        let r = self.http().get(url).bearer_auth(s.access_token.expose()).send().await?;
+        let status = r.status().as_u16();
+        let answer: Value = decode(status, &r.bytes().await?)?;
+        let loc = crate::manifest::locations(&answer).map_err(|e| EpicError::Parse(e.to_string()))?;
+        let mut last = String::from("no manifest address");
+        for u in &loc.manifest_urls {
+            // The manifest CDN is not Epic's account service: no token.
+            match self.http().get(u).send().await {
+                Ok(r) if r.status().is_success() => {
+                    let raw = r.bytes().await?.to_vec();
+                    let got: String = crate::manifest::sha1_of(&raw).iter().map(|b| format!("{b:02x}")).collect();
+                    if !loc.hash.is_empty() && got != loc.hash {
+                        last = "the manifest's SHA-1 does not match Epic's".into();
+                        continue;
+                    }
+                    let manifest = crate::manifest::parse(&raw).map_err(|e| EpicError::Parse(e.to_string()))?;
+                    return Ok(Build { manifest, raw, base_urls: loc.base_urls });
+                }
+                Ok(r) => last = format!("HTTP {}", r.status().as_u16()),
+                Err(e) => last = e.to_string(),
+            }
+        }
+        Err(EpicError::Parse(format!("could not download the game's manifest: {last}")))
+    }
+
     /// Every library record (all pages).
     pub async fn library_items(&self, s: &Session) -> Result<Vec<LibraryItem>> {
         let mut out = Vec::new();

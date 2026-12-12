@@ -30,6 +30,16 @@ pub struct Config {
     pub loot: LootConfig,
     pub ui: UiConfig,
     pub library: LibraryConfig,
+    pub epic: EpicConfig,
+}
+
+/// Epic Games Store.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct EpicConfig {
+    /// Where new Epic installs go (a game folder is made inside); unset:
+    /// `~/Games/Epic`.
+    pub install_root: Option<PathBuf>,
 }
 
 /// What the library shows.

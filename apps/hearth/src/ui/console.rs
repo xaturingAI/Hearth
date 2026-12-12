@@ -1200,7 +1200,7 @@ fn download_items(app: &App) -> Vec<(String, String, Option<Message>)> {
             State::Paused => ("paused · A resumes".into(), Some(Message::Downloads(D::Again(e.id)))),
             State::Failed(why) if e.again.is_some() => (format!("failed: {why} · A tries again"), Some(Message::Downloads(D::Again(e.id)))),
             State::Failed(why) => (format!("failed: {why}"), None),
-            State::Downloading | State::Queued | State::Installing if matches!(e.again, Some(Again::Steam { .. })) => {
+            State::Downloading | State::Queued | State::Installing if matches!(e.again, Some(Again::Steam { .. } | Again::Epic { .. })) => {
                 let word = match e.state {
                     State::Queued => "queued",
                     State::Installing => "installing",

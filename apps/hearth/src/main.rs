@@ -15,6 +15,7 @@ mod context;
 mod doctor;
 mod epic;
 mod epic_cli;
+mod epic_install;
 mod launch;
 mod library_cli;
 mod library_sync;
@@ -127,9 +128,34 @@ enum EpicAction {
     Logout,
     /// Load the owned Epic library into Hearth.
     Sync,
+    /// Install an Epic game (title or app name) into a folder.
+    Install {
+        game: String,
+        /// Parent folder (a game folder is made inside); default from the
+        /// config, else ~/Games/Epic.
+        #[arg(long)]
+        to: Option<std::path::PathBuf>,
+    },
+    /// Update an installed Epic game to the latest build.
+    Update { game: String },
+    /// Check every file of an installed Epic game; repair what is wrong.
+    Verify { game: String },
+    /// Use a copy already on disk (Heroic, Legendary, the Epic launcher):
+    /// checks every file, downloads what is wrong, records the install.
+    Link { game: String, folder: std::path::PathBuf },
+    /// Delete an Epic game's files (its Wine prefix with saves is kept).
+    Uninstall { game: String },
     /// Debug: print Epic's catalog entry for an app name (JSON).
     #[command(hide = true)]
     Catalog { app_name: String },
+    /// Debug: download and summarize a game's current build manifest.
+    #[command(hide = true)]
+    Manifest {
+        app_name: String,
+        /// Compare this folder with the manifest (file sizes).
+        #[arg(long)]
+        dir: Option<std::path::PathBuf>,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -317,7 +343,19 @@ fn main() -> anyhow::Result<()> {
                 EpicAction::Code { pasted } => epic_cli::code(&mut ctx, pasted),
                 EpicAction::Logout => epic_cli::logout(&ctx),
                 EpicAction::Sync => epic_cli::sync_cmd(&mut ctx),
+                EpicAction::Install { game, to } => {
+                    let root = to.unwrap_or_else(|| epic_install::default_root(&ctx.config));
+                    epic_cli::job(&mut ctx, &game, |_| epic_install::Mode::Install { root })
+                }
+                EpicAction::Update { game } => epic_cli::job(&mut ctx, &game, |_| epic_install::Mode::Update),
+                EpicAction::Verify { game } => epic_cli::job(&mut ctx, &game, |_| epic_install::Mode::Verify),
+                EpicAction::Link { game, folder } => {
+                    let dir = std::fs::canonicalize(&folder)?;
+                    epic_cli::job(&mut ctx, &game, |_| epic_install::Mode::Link { dir })
+                }
+                EpicAction::Uninstall { game } => epic_cli::uninstall(&mut ctx, &game),
                 EpicAction::Catalog { app_name } => epic_cli::catalog(&ctx, &app_name),
+                EpicAction::Manifest { app_name, dir } => epic_cli::manifest(&ctx, &app_name, dir.as_deref()),
             }
         }
         Some(Command::Launch { game }) => {

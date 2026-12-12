@@ -109,6 +109,14 @@ pub enum Msg {
     OpenStore(String),
     OpenFolder(PathBuf),
     Remove(i64),
+    /// Hide the entry from the library (nothing is deleted).
+    Hide(i64),
+    EpicChooseRoot(i64),
+    EpicChooseLink(i64),
+    /// Ask before deleting an Epic game's files.
+    EpicAskUninstall(i64),
+    EpicUninstall(i64),
+    EpicKeep,
 }
 
 pub fn update(app: &mut App, m: Msg) -> Task<Message> {
@@ -178,6 +186,41 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
         }
         Msg::OpenStore(url) => open(&url),
         Msg::OpenFolder(p) => open(&p.to_string_lossy()),
+        Msg::Hide(id) => {
+            if let Err(e) = app.ctx.db.set_hidden(id, true) {
+                tracing::warn!("hide: {e}");
+            }
+            app.reload();
+            app.page = Page::Library;
+        }
+        Msg::EpicChooseRoot(id) => {
+            let start = crate::epic_install::default_root(&app.ctx.config);
+            return Task::perform(
+                async move {
+                    let _ = std::fs::create_dir_all(&start);
+                    rfd::AsyncFileDialog::new().set_title("Install Epic games into…").set_directory(&start).pick_folder().await.map(|f| f.path().to_path_buf())
+                },
+                move |p| Message::Picked(Pick::EpicRoot(id), p),
+            );
+        }
+        Msg::EpicChooseLink(id) => {
+            return Task::perform(
+                async { rfd::AsyncFileDialog::new().set_title("The folder that holds the game").pick_folder().await.map(|f| f.path().to_path_buf()) },
+                move |p| Message::Picked(Pick::EpicLink(id), p),
+            );
+        }
+        Msg::EpicAskUninstall(id) => app.ask_uninstall = Some(id),
+        Msg::EpicKeep => app.ask_uninstall = None,
+        Msg::EpicUninstall(id) => {
+            app.ask_uninstall = None;
+            if let Some(g) = app.game(id).cloned() {
+                match crate::epic_install::uninstall(&app.ctx.paths, &mut app.ctx.db, &g.provider_game_id) {
+                    Ok(freed) => app.sync_note = Some(format!("{} uninstalled ({:.1} GB freed; its saves are kept).", g.title, freed as f64 / 1e9)),
+                    Err(e) => app.launch_error = Some((id, format!("Uninstall: {e}"))),
+                }
+                app.reload();
+            }
+        }
         Msg::Remove(id) => {
             if let Err(e) = app.ctx.db.remove_local(id) {
                 tracing::warn!("remove: {e}");
@@ -243,6 +286,28 @@ fn play_button<'a>(app: &'a App, g: &'a GameRow) -> Element<'a, Message> {
         .max_width(520)
         .into();
     }
+    if g.provider == ProviderId::Epic && g.install.is_none() {
+        let root = crate::epic_install::default_root(&app.ctx.config);
+        return column![
+            row![
+                button(text("Install").size(18))
+                    .padding([10, 28])
+                    .on_press(Message::Downloads(super::downloads::Msg::EpicStart(g.id, crate::epic_install::Mode::Install { root: root.clone() }))),
+                text("to").style(text::secondary),
+                text(match root.ancestors().find(|a| a.is_dir()).and_then(crate::steam_install::free_space) {
+                    Some(f) => format!("{} ({:.0} GB free)", root.display(), f as f64 / 1e9),
+                    None => root.display().to_string(),
+                })
+                .size(14),
+                button("Change…").style(button::text).on_press(Message::Game(Msg::EpicChooseRoot(g.id))),
+            ]
+            .spacing(10)
+            .align_y(Alignment::Center),
+            button("I already have it on a drive…").style(button::text).on_press(Message::Game(Msg::EpicChooseLink(g.id))),
+        ]
+        .spacing(6)
+        .into();
+    }
     if g.provider == ProviderId::Steam && g.install.is_none() {
         use super::downloads::Msg as D;
         let chosen = app
@@ -263,6 +328,8 @@ fn play_button<'a>(app: &'a App, g: &'a GameRow) -> Element<'a, Message> {
     let (label, enabled) = match (&g.provider, &g.install) {
         (ProviderId::Steam, Some(i)) if i.offline => ("Drive offline", false),
         (ProviderId::Steam, Some(_)) => ("Play", true),
+        (ProviderId::Epic, Some(i)) if i.offline => ("Drive offline", false),
+        (ProviderId::Epic, Some(_)) => ("Play", true),
         (ProviderId::Epic, None) => ("Not installed", false),
         _ => ("Play", g.target.is_some()),
     };
@@ -350,6 +417,23 @@ pub fn view<'a>(app: &'a App, g: &'a GameRow) -> Element<'a, Message> {
         }
         actions = actions.push(button("Verify files").style(button::secondary).on_press(Message::Downloads(D::Start(g.id))));
     }
+    if g.provider == ProviderId::Epic
+        && let Some(i) = &g.install
+        && !i.offline
+        && !app.downloads.contains_key(&g.id)
+    {
+        use super::downloads::Msg as D;
+        use crate::epic_install::Mode;
+        let row = app.ctx.db.epic_rows().ok().and_then(|v| v.into_iter().find(|r| r.app_name == g.provider_game_id));
+        let installed = app.ctx.db.epic_install(&g.provider_game_id).ok().flatten();
+        if let (Some(r), Some(inst)) = (&row, &installed)
+            && r.windows_build.as_deref().is_some_and(|b| b != inst.build)
+        {
+            actions = actions.push(button("Update").style(button::success).on_press(Message::Downloads(D::EpicStart(g.id, Mode::Update))));
+        }
+        actions = actions.push(button("Verify files").style(button::secondary).on_press(Message::Downloads(D::EpicStart(g.id, Mode::Verify))));
+        actions = actions.push(button("Uninstall…").style(button::secondary).on_press(Message::Game(Msg::EpicAskUninstall(g.id))));
+    }
     // Wine tools: Steam games (Proton prefix) and local Windows programs.
     let windows_local = g.provider == ProviderId::Local
         && g.target.as_deref().is_some_and(|t| hearth_runners::pe::is_windows_program(std::path::Path::new(t)));
@@ -385,7 +469,7 @@ pub fn view<'a>(app: &'a App, g: &'a GameRow) -> Element<'a, Message> {
             }
         }
         None if g.provider == ProviderId::Steam => fact("Installed", "no".into()),
-        None if g.provider == ProviderId::Epic => fact("Installed", "no (installing Epic games from Hearth is the next step)".into()),
+        None if g.provider == ProviderId::Epic => fact("Installed", "no".into()),
         None => {}
     }
     if let Some(t) = &g.target {
@@ -462,8 +546,35 @@ pub fn view<'a>(app: &'a App, g: &'a GameRow) -> Element<'a, Message> {
         }
         body = body.push(tools);
     }
+    if app.ask_uninstall == Some(g.id) {
+        let size = g.install.as_ref().and_then(|i| i.size_bytes).map(|s| format!("{:.1} GB of ", s as f64 / 1e9)).unwrap_or_default();
+        body = body.push(
+            container(
+                column![
+                    text(format!("Delete {size}{} game files from {}?", g.title, g.install.as_ref().map(|i| i.path.display().to_string()).unwrap_or_default())),
+                    text("Only the files Epic's build lists are deleted. Your saves (in the Wine prefix) and anything else in that folder stay.").size(13),
+                    row![
+                        button("Delete game files").style(button::danger).on_press(Message::Game(Msg::EpicUninstall(g.id))),
+                        button("Keep").style(button::secondary).on_press(Message::Game(Msg::EpicKeep)),
+                    ]
+                    .spacing(10),
+                ]
+                .spacing(8),
+            )
+            .padding(12)
+            .style(container::rounded_box),
+        );
+    }
     body = body.push(art_buttons);
+    if g.provider != ProviderId::Local {
+        body = body.push(
+            button("Hide from library")
+                .style(button::text)
+                .on_press(Message::Game(Msg::Hide(g.id))),
+        );
+    }
     if g.provider == ProviderId::Local {
+        body = body.push(button("Hide from library").style(button::text).on_press(Message::Game(Msg::Hide(g.id))));
         body = body.push(button("Remove from library").style(button::danger).on_press(Message::Game(Msg::Remove(g.id))));
     }
     scrollable(column![banner, body]).into()

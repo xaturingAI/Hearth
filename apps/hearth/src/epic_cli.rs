@@ -103,3 +103,106 @@ pub fn catalog(ctx: &Context, app_name: &str) -> anyhow::Result<()> {
     println!("{}", serde_json::to_string_pretty(&v)?);
     Ok(())
 }
+
+/// Summary of the current build's manifest (sizes, files, launch exe).
+pub fn manifest(ctx: &Context, app_name: &str, dir: Option<&std::path::Path>) -> anyhow::Result<()> {
+    let row = ctx.db.epic_rows()?.into_iter().find(|r| r.app_name == app_name).ok_or_else(|| anyhow::anyhow!("{app_name} is not in the Epic cache"))?;
+    let rt = tokio::runtime::Runtime::new()?;
+    let client = epic::client()?;
+    let b = rt.block_on(async {
+        let s = epic::session(&ctx.secrets, &client).await?;
+        client.build(&s, &row.namespace, &row.catalog_item_id, &row.app_name).await
+    })?;
+    let m = &b.manifest;
+    println!("{} build {} (manifest v{}, feature level {})", row.title, m.build_version, m.version, m.feature_level);
+    println!("  launch: {} {}", m.launch_exe, m.launch_command);
+    println!("  {} files, {:.2} GB installed, {} chunks, {:.2} GB to download", m.files.len(), m.install_size() as f64 / 1e9, m.chunks.len(), m.download_size() as f64 / 1e9);
+    if !m.prereq_ids.is_empty() {
+        println!("  prerequisite: {} ({} {})", m.prereq_name, m.prereq_path, m.prereq_args);
+    }
+    println!("  chunk hosts: {}", b.base_urls.iter().filter_map(|u| u.split('/').nth(2)).collect::<Vec<_>>().join(", "));
+    if let Some(dir) = dir {
+        let (mut same, mut missing, mut differ) = (0, Vec::new(), Vec::new());
+        for f in &m.files {
+            match std::fs::metadata(dir.join(&f.name)) {
+                Ok(md) if md.len() == f.size() => same += 1,
+                Ok(md) => differ.push(format!("{} ({} vs {})", f.name, md.len(), f.size())),
+                Err(_) => missing.push(f.name.clone()),
+            }
+        }
+        println!("  {}: {same} files match by size, {} differ, {} missing", dir.display(), differ.len(), missing.len());
+        for d in differ.iter().take(10) {
+            println!("    differs: {d}");
+        }
+        for d in missing.iter().take(10) {
+            println!("    missing: {d}");
+        }
+    }
+    Ok(())
+}
+
+/// An Epic game by app name or (part of) its title; games before DLC/apps.
+pub fn find(ctx: &Context, q: &str) -> anyhow::Result<hearth_core::epic::EpicRow> {
+    let rows = ctx.db.epic_rows()?;
+    if let Some(r) = rows.iter().find(|r| r.app_name == q) {
+        return Ok(r.clone());
+    }
+    let ql = q.to_lowercase();
+    let mut hits: Vec<_> = rows.into_iter().filter(|r| r.title.to_lowercase().contains(&ql) && !r.unreal).collect();
+    hits.sort_by_key(|r| (r.title.to_lowercase() != ql, r.kind != "game", r.title.len()));
+    hits.dedup_by(|a, b| a.catalog_item_id == b.catalog_item_id);
+    match hits.len() {
+        0 => anyhow::bail!("no Epic game matches {q:?} (run: hearth epic sync)"),
+        _ if hits[0].title.to_lowercase() == ql => Ok(hits.swap_remove(0)),
+        1 => Ok(hits.swap_remove(0)),
+        _ => anyhow::bail!("{q:?} matches several: {}", hits.iter().take(8).map(|r| r.title.as_str()).collect::<Vec<_>>().join(", ")),
+    }
+}
+
+/// Runs an install/update/verify/link with progress on the terminal.
+pub fn job(ctx: &mut Context, q: &str, mode: impl FnOnce(&hearth_core::epic::EpicRow) -> crate::epic_install::Mode) -> anyhow::Result<()> {
+    use crate::steam_install::Event;
+    let row = find(ctx, q)?;
+    let mode = mode(&row);
+    println!("{}: {:?}", row.title, mode);
+    let job = crate::epic_install::Job { paths: ctx.paths.clone(), secrets: ctx.secrets.clone(), app_name: row.app_name.clone(), mode };
+    let rt = tokio::runtime::Runtime::new()?;
+    let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let started = std::time::Instant::now();
+    rt.block_on(async move {
+        let work = tokio::spawn(crate::epic_install::run(job, tx, cancel));
+        let mut last_pct = u64::MAX;
+        while let Some(ev) = rx.recv().await {
+            match ev {
+                Event::Phase(p) => println!("{p}"),
+                Event::Progress { done, total, downloaded } => {
+                    let pct = done * 100 / total.max(1);
+                    if pct != last_pct && (pct % 5 == 0 || pct == 100) {
+                        last_pct = pct;
+                        let secs = started.elapsed().as_secs_f64().max(1.0);
+                        if downloaded > 0 {
+                            println!("  {pct}%  {:.0} / {:.0} MB  {:.1} MB/s", done as f64 / 1e6, total as f64 / 1e6, downloaded as f64 / 1e6 / secs);
+                        } else {
+                            println!("  {pct}%");
+                        }
+                    }
+                }
+                Event::Done { downloaded } => println!("Done ({:.0} MB downloaded, {:.0} s).", downloaded as f64 / 1e6, started.elapsed().as_secs_f64()),
+                Event::Failed(e) => {
+                    let _ = work.await;
+                    anyhow::bail!(e)
+                }
+            }
+        }
+        let _ = work.await;
+        Ok(())
+    })
+}
+
+pub fn uninstall(ctx: &mut Context, q: &str) -> anyhow::Result<()> {
+    let row = find(ctx, q)?;
+    let freed = crate::epic_install::uninstall(&ctx.paths, &mut ctx.db, &row.app_name)?;
+    println!("Removed {} ({:.1} GB freed; its Wine prefix and saves are kept).", row.title, freed as f64 / 1e9);
+    Ok(())
+}

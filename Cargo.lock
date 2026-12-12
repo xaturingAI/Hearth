@@ -1951,10 +1951,14 @@ dependencies = [
 name = "hearth-epic"
 version = "0.1.0"
 dependencies = [
+ "flate2",
+ "futures-util",
  "hearth-core",
  "reqwest",
  "serde",
  "serde_json",
+ "sha1",
+ "tempfile",
  "thiserror 2.0.21",
  "tokio",
  "tracing",

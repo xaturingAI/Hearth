@@ -85,7 +85,7 @@ pub fn launch(ctx: &mut Context, query: &str) -> anyhow::Result<()> {
     match &plan {
         launch::Plan::Steam { url, .. } => eprintln!("{}: {url}", game.title),
         launch::Plan::Process { spec, .. } => {
-            eprintln!("{}: {} {:?}", game.title, spec.program.display(), spec.args);
+            eprintln!("{}: {} {:?}", game.title, spec.program.display(), hearth_core::redact::args_for_log(&spec.args.iter().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>()));
             if let Some(p) = &spec.prefix {
                 eprintln!("  prefix {}", p.display());
             }

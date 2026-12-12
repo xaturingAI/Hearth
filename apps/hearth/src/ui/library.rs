@@ -18,10 +18,12 @@ pub enum Show {
     /// Epic's Unreal Engine content (only offered when shown in settings).
     Unreal,
     All,
+    /// Entries the player hid (to show them again).
+    Hidden,
 }
 
 impl Show {
-    const ALL: [Show; 6] = [Show::Games, Show::Installed, Show::Favorites, Show::AppsAndTools, Show::Unreal, Show::All];
+    const ALL: [Show; 7] = [Show::Games, Show::Installed, Show::Favorites, Show::AppsAndTools, Show::Unreal, Show::All, Show::Hidden];
 
     /// The filters to offer: "Unreal Engine" only while that content is shown.
     fn offered(show_unreal: bool) -> Vec<Show> {
@@ -35,6 +37,9 @@ impl Show {
         let game_like = matches!(g.category, Category::Game);
         match self {
             Show::Unreal => g.is_engine_content(),
+            // Hidden entries are not in the list at all; the view shows
+            // them from `App::hidden`.
+            Show::Hidden => false,
             Show::Games => game_like,
             Show::Installed => g.install.is_some(),
             Show::Favorites => g.favorite,
@@ -53,6 +58,7 @@ impl fmt::Display for Show {
             Show::AppsAndTools => "Apps and tools",
             Show::Unreal => "Unreal Engine & Fab",
             Show::All => "Everything",
+            Show::Hidden => "Hidden",
         })
     }
 }
@@ -159,6 +165,8 @@ pub enum Msg {
     /// Show or hide Epic's Unreal Engine content (saved in the config).
     ShowUnreal(bool),
     Store(Store),
+    /// Show a hidden entry again.
+    Unhide(i64),
     /// Show every copy of games owned on two stores (saved in the config).
     ShowDuplicates(bool),
 }
@@ -169,6 +177,12 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
         Msg::Show(s) => app.lib.show = s,
         Msg::Sort(s) => app.lib.sort = s,
         Msg::Store(s) => app.lib.store = s,
+        Msg::Unhide(id) => {
+            if let Err(e) = app.ctx.db.set_hidden(id, false) {
+                tracing::warn!("unhide: {e}");
+            }
+            app.reload();
+        }
         Msg::ShowDuplicates(on) => {
             app.ctx.config.library.show_duplicates = on;
             if let Err(e) = app.ctx.save_config() {
@@ -441,7 +455,24 @@ pub fn view(app: &App) -> Element<'_, Message> {
         );
     }
 
-    let content: Element<'_, Message> = if shown.is_empty() {
+    let content: Element<'_, Message> = if v.show == Show::Hidden {
+        if app.hidden.is_empty() {
+            container(text("Nothing is hidden. \"Hide from library\" on a game's page puts it here.").size(15)).padding(40).into()
+        } else {
+            column(app.hidden.iter().map(|(id, title, p)| {
+                row![
+                    text(title.as_str()).size(15).width(Length::Fill),
+                    text(store_label(*p)).size(12).width(90).style(text::secondary),
+                    button(text("Show again").size(13)).style(button::secondary).on_press(Message::Lib(Msg::Unhide(*id))),
+                ]
+                .spacing(12)
+                .align_y(Alignment::Center)
+                .into()
+            }))
+            .spacing(6)
+            .into()
+        }
+    } else if shown.is_empty() {
         container(text(if app.games.is_empty() { "No games yet." } else { "Nothing matches." }).size(16))
             .padding(40)
             .into()

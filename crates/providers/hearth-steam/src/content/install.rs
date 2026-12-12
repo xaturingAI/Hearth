@@ -192,6 +192,11 @@ pub enum Progress {
 pub struct Cancel(Arc<AtomicBool>);
 
 impl Cancel {
+    /// The flag itself (for installers outside this crate, e.g. Epic).
+    pub fn flag(&self) -> Arc<AtomicBool> {
+        self.0.clone()
+    }
+
     pub fn cancel(&self) {
         self.0.store(true, Ordering::Relaxed);
     }

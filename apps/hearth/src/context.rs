@@ -21,6 +21,13 @@ impl Context {
         Ok(Self { paths, config, db, secrets: Arc::from(store) })
     }
 
+    /// The secret store on its own (code that only has the paths, e.g.
+    /// launch planning for an Epic game).
+    pub fn secrets_for(paths: &Paths) -> anyhow::Result<Arc<dyn SecretStore>> {
+        let (store, _status) = hearth_secrets::open_default(&paths.data_dir.join("secrets"))?;
+        Ok(Arc::from(store))
+    }
+
     pub fn save_config(&self) -> anyhow::Result<()> {
         Ok(self.config.save(&self.paths.config_file())?)
     }

@@ -88,6 +88,10 @@ pub struct App {
     epic: epic::Epic,
     /// A sync was asked for while one ran: run again when it ends.
     sync_again: bool,
+    /// Entries the player hid (id, title, store), for the Hidden view.
+    hidden: Vec<(i64, String, ProviderId)>,
+    /// "Uninstall?" asked on this game's page.
+    ask_uninstall: Option<i64>,
     games: Vec<GameRow>,
     lib: library::LibraryView,
     add: add::AddForm,
@@ -207,6 +211,10 @@ pub enum Pick {
     TricksRun(i64),
     /// A mod archive to install (Desktop Mods page).
     ModArchive(i64),
+    /// The folder new Epic installs go into.
+    EpicRoot(i64),
+    /// A folder that already holds this Epic game.
+    EpicLink(i64),
 }
 
 impl App {
@@ -230,6 +238,8 @@ impl App {
             steam: steam::Steam::signed_out(None),
             epic: epic::Epic::SignedOut { error: None },
             sync_again: false,
+            hidden: Vec::new(),
+            ask_uninstall: None,
             games,
             lib: library::LibraryView::default(),
             add: add::AddForm::default(),
@@ -307,6 +317,7 @@ impl App {
             Ok("list") => self.lib = library::LibraryView::list_mode(),
             Ok("list-epic") => self.lib = library::LibraryView::for_store(library::Store::Epic),
             Ok("list-tools") => self.lib = library::LibraryView::showing(library::Show::AppsAndTools),
+            Ok("list-hidden") => self.lib = library::LibraryView::showing(library::Show::Hidden),
             Ok("accounts") => self.page = Page::Accounts,
             Ok("accounts-epic") => {
                 // Starts a real Epic device sign-in (the browser is not
@@ -473,6 +484,7 @@ impl App {
             Ok(g) => self.games = g,
             Err(e) => tracing::warn!("reading library: {e}"),
         }
+        self.hidden = self.ctx.db.hidden_games().unwrap_or_default();
         self.known_grey();
         console::refresh(self);
     }
@@ -831,6 +843,13 @@ impl App {
                     Pick::Art(id, slot) => return game::update(self, game::Msg::ArtPicked(id, slot, path)),
                     Pick::TricksRun(id) => return tricks::picked(self, id, path),
                     Pick::ModArchive(id) => return mods::picked(self, id, path),
+                    Pick::EpicRoot(_) => {
+                        self.ctx.config.epic.install_root = Some(path);
+                        if let Err(e) = self.ctx.save_config() {
+                            tracing::warn!("saving config: {e}");
+                        }
+                    }
+                    Pick::EpicLink(id) => return downloads::update(self, downloads::Msg::EpicStart(id, crate::epic_install::Mode::Link { dir: path })),
                 }
             }
         }
@@ -858,7 +877,7 @@ impl App {
             self.libraries = crate::steam_install::libraries(&self.ctx.config);
         }
         self.settings = match page {
-            Page::Game(id) if self.game(id).is_some_and(|g| g.provider == ProviderId::Local) => Some(game::Settings::load(self, id)),
+            Page::Game(id) if self.game(id).is_some_and(|g| matches!(g.provider, ProviderId::Local | ProviderId::Epic)) => Some(game::Settings::load(self, id)),
             _ => None,
         };
         if let Page::Game(id) = page
@@ -986,7 +1005,9 @@ impl App {
                 col = col.push(progress_bar(0.0..=1.0, p).girth(6));
             }
             let speed = match &e.again {
-                Some(hearth_core::downloads::Again::Steam { game_id }) => self.downloads.get(game_id).map(|d| d.speed_text()).unwrap_or_default(),
+                Some(hearth_core::downloads::Again::Steam { game_id } | hearth_core::downloads::Again::Epic { game_id }) => {
+                    self.downloads.get(game_id).map(|d| d.speed_text()).unwrap_or_default()
+                }
                 _ => String::new(),
             };
             let pct = e.progress.map(|p| format!("{:.0}%  ", p * 100.0)).unwrap_or_default();

@@ -35,6 +35,8 @@ impl Download {
 pub enum Msg {
     /// Install, update or verify (same pipeline).
     Start(i64),
+    /// An Epic install, update, verify or link.
+    EpicStart(i64, crate::epic_install::Mode),
     Pause(i64),
     Library(Library),
     Event(i64, Event),
@@ -102,7 +104,7 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
         Msg::ClearHistory => app.transfers.clear_history(),
         Msg::Remove(id) => app.transfers.remove(id),
         Msg::PauseEntry(id) => {
-            if let Some(hearth_core::downloads::Again::Steam { game_id }) = app.transfers.get(id).and_then(|e| e.again.clone()) {
+            if let Some(hearth_core::downloads::Again::Steam { game_id } | hearth_core::downloads::Again::Epic { game_id }) = app.transfers.get(id).and_then(|e| e.again.clone()) {
                 return update(app, Msg::Pause(game_id));
             }
         }
@@ -111,6 +113,10 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
             let Some(e) = app.transfers.get(id).cloned() else { return Task::none() };
             match e.again {
                 Some(Again::Steam { game_id }) => return update(app, Msg::Start(game_id)),
+                Some(Again::Epic { game_id }) => {
+                    let root = crate::epic_install::default_root(&app.ctx.config);
+                    return update(app, Msg::EpicStart(game_id, crate::epic_install::Mode::Install { root }));
+                }
                 Some(Again::Nexus { game_id, domain, mod_id, file_id }) => {
                     // A paused/failed entry is replaced by the new attempt.
                     app.transfers.remove(id);
@@ -181,6 +187,61 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
                 let mut last = std::time::Instant::now();
                 while let Some(ev) = rx.recv().await {
                     // Progress at most 4 times a second; everything else at once.
+                    if matches!(ev, Event::Progress { .. }) && last.elapsed().as_millis() < 250 {
+                        continue;
+                    }
+                    last = std::time::Instant::now();
+                    let _ = out.send(Message::Downloads(Msg::Event(id, ev))).await;
+                }
+                let _ = work.await;
+                let _ = out.send(Message::Downloads(Msg::Event(id, Event::Phase("finished".into())))).await;
+            });
+            return Task::run(stream, |m| m);
+        }
+        Msg::EpicStart(id, mode) => {
+            if app.downloads.contains_key(&id) {
+                return Task::none();
+            }
+            let Some(g) = app.game(id).cloned() else { return Task::none() };
+            let cancel = Cancel::default();
+            use hearth_core::downloads::{Again, Kind, New, State};
+            let again = Again::Epic { game_id: id };
+            let what = match &mode {
+                crate::epic_install::Mode::Install { .. } => "install",
+                crate::epic_install::Mode::Update => "update",
+                crate::epic_install::Mode::Verify => "verify files",
+                crate::epic_install::Mode::Link { .. } => "use the copy on disk",
+            };
+            let reg = match app.transfers.active_for(&again).map(|e| e.id) {
+                Some(r) => {
+                    app.transfers.set(r, State::Queued, "resuming");
+                    r
+                }
+                None => app.transfers.add(
+                    New {
+                        kind: Kind::Game,
+                        title: g.title.clone(),
+                        game: Some((id, g.title.clone())),
+                        source: "Epic Games".into(),
+                        detail: format!("{what} · from Epic's CDN (no Epic launcher)"),
+                        url: None,
+                        again: Some(again),
+                    },
+                    State::Queued,
+                ),
+            };
+            app.downloads.insert(
+                id,
+                Download { status: "Starting…".into(), done: 0, total: 0, downloaded: 0, started: std::time::Instant::now(), cancel: cancel.clone(), reg },
+            );
+            app.launch_error = None;
+            let job = crate::epic_install::Job { paths: app.ctx.paths.clone(), secrets: app.ctx.secrets.clone(), app_name: g.provider_game_id.clone(), mode };
+            let flag = cancel.flag();
+            let stream = iced::stream::channel(32, async move |mut out: iced::futures::channel::mpsc::Sender<Message>| {
+                let (tx, mut rx) = unbounded_channel();
+                let work = tokio::spawn(crate::epic_install::run(job, tx, flag));
+                let mut last = std::time::Instant::now();
+                while let Some(ev) = rx.recv().await {
                     if matches!(ev, Event::Progress { .. }) && last.elapsed().as_millis() < 250 {
                         continue;
                     }
@@ -279,7 +340,7 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
         let for_game = e.game.as_ref().map(|(_, t)| format!("for {t} · ")).unwrap_or_default();
         let detail = if e.detail.is_empty() { String::new() } else { format!(" ({})", e.detail) };
         let mut buttons = row![].spacing(6);
-        let steam_live = matches!(&e.again, Some(Again::Steam { game_id }) if app.downloads.contains_key(game_id));
+        let steam_live = matches!(&e.again, Some(Again::Steam { game_id } | Again::Epic { game_id }) if app.downloads.contains_key(game_id));
         match &e.state {
             State::Downloading | State::Queued | State::Installing if steam_live => {
                 buttons = buttons.push(button(text("Pause").size(12)).style(button::secondary).on_press(m(Msg::PauseEntry(e.id))));
@@ -309,7 +370,7 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
             State::Cancelled => ("Cancelled".into(), text::warning),
         };
         let speed = match &e.again {
-            Some(Again::Steam { game_id }) => app.downloads.get(game_id).map(|d| format!(" · {}", d.speed_text())).unwrap_or_default(),
+            Some(Again::Steam { game_id } | Again::Epic { game_id }) => app.downloads.get(game_id).map(|d| format!(" · {}", d.speed_text())).unwrap_or_default(),
             _ => e.bytes.filter(|(_, t)| *t > 0 && e.state.active()).map(|(d, t)| format!(" · {:.1} of {:.1} MB", d as f64 / 1e6, t as f64 / 1e6)).unwrap_or_default(),
         };
         let pct = e.progress.filter(|_| e.state.active()).map(|p| format!(" · {:.0}%", p * 100.0)).unwrap_or_default();

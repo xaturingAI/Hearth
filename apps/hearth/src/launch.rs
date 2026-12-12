@@ -189,6 +189,50 @@ pub fn plan(db: &mut Database, paths: &Paths, config: &Config, game: &GameRow) -
             }
             Ok(Plan::Process { spec, runner_id, steam_appid: None })
         }
+        ProviderId::Epic => {
+            let inst = db
+                .epic_install(&game.provider_game_id)?
+                .ok_or_else(|| anyhow::anyhow!("{} is not installed; press Install (or link the folder it is in)", game.title))?;
+            if !inst.path.is_dir() {
+                anyhow::bail!("{} is installed on a drive that is not mounted ({})", game.title, inst.path.display());
+            }
+            let exe = hearth_epic::install::file_path(&inst.path, &inst.launch_exe)?;
+            if !exe.is_file() {
+                anyhow::bail!("{} is missing from the install; press Verify on the game page", inst.launch_exe);
+            }
+            let row = db
+                .epic_rows()?
+                .into_iter()
+                .find(|r| r.app_name == game.provider_game_id)
+                .ok_or_else(|| anyhow::anyhow!("{} is not in the Epic cache; sync the library", game.title))?;
+            let secrets = crate::context::Context::secrets_for(paths)?;
+            let target = exe.to_string_lossy().into_owned();
+            let cfg: LaunchConfig = db.launch_config(game.id)?;
+            // The game's own arguments, Epic's, then the player's.
+            let mut args = crate::epic_install::split_command(&inst.launch_args);
+            args.extend(crate::epic_install::launch_args(paths, &secrets, &row)?);
+            args.extend(cfg.args.iter().cloned());
+            let rs = runners(db, config)?;
+            let chosen = build::pick_runner(&rs, cfg.runner_id, config.runners.default.as_deref());
+            let compat = local_compat(db, paths, game.id, &cfg, &target);
+            let prefix = compat.path().to_path_buf();
+            let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
+            let steam_home = hearth_steam::local::find_steam_home(&home, config.steam.home.as_deref());
+            // Epic starts games in the executable's folder (Legendary).
+            let workdir = cfg.working_dir.clone().or_else(|| exe.parent().map(Path::to_path_buf));
+            let t = Target { target: &target, args: &args, env: &cfg.env, working_dir: workdir.as_deref(), game_id: game.id };
+            let spec = build::build(&t, chosen.map(|(_, r)| r), &prefix, steam_home.as_deref(), hearth_platform::os::current().os)?;
+            let runner_id = spec.prefix.as_ref().and(chosen.map(|(id, _)| *id));
+            if let Some(p) = &spec.prefix {
+                compat.prepare()?;
+                std::fs::create_dir_all(p)?;
+                if let Some((_, r)) = chosen.filter(|(_, r)| r.path.join("proton").is_file()) {
+                    repair_prefix(&r.path, &p.join("pfx"));
+                }
+                db.ensure_prefix(game.id, p, runner_id)?;
+            }
+            Ok(Plan::Process { spec, runner_id, steam_appid: None })
+        }
         other => anyhow::bail!("launching {other} games comes in a later phase"),
     }
 }
