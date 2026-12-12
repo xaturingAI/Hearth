@@ -1,0 +1,19 @@
+[package]
+name = "hearth-theme"
+description = "Hearth theme packs: theme.toml schema, loading, validation, hot reload"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+# kqueue backend on FreeBSD (checked on 15.1: a write in a watched folder
+# arrives as an event).
+notify = "9"
+serde = { version = "1.0.229", features = ["derive"] }
+thiserror = "2.0.21"
+toml = "1.2.3"
+tracing = "0.1.44"
+
+[dev-dependencies]
+tempfile = "3.27.0"

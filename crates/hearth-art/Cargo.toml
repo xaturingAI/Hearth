@@ -1,0 +1,18 @@
+[package]
+name = "hearth-art"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+hearth-core = { version = "0.1.0", path = "../hearth-core" }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+reqwest = "0.13"
+thiserror = "2"
+tokio = { version = "1", features = ["rt", "sync", "fs", "macros"] }
+tracing = "0.1"
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util"] }

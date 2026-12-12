@@ -1,0 +1,10 @@
+Skyrim.esm
+P5.esp
+P3.esm
+P14.esp
+P6.esp
+P20.esp
+P9.esp
+P11.esp
+P1.esp
+P21.esp

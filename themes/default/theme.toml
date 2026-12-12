@@ -1,0 +1,45 @@
+# Hearth's default theme. Copy this folder to
+# ~/.local/share/hearth/themes/<name>/, change what you like, and set
+# `theme = "<name>"` under [console] in ~/.config/hearth/config.toml.
+# Hearth reloads the theme when you save this file. Every key is optional:
+# a missing key keeps the value below. Unknown keys are an error (typos
+# are reported with their line), so the file stays honest.
+
+[theme]
+name = "Hearth"
+author = "Hearth"
+
+# Colours: "#rrggbb" or "#rrggbbaa" (alpha last).
+[colors]
+accent = "#fa9e38"
+background = "#0d0f17"
+surface = "#000000b8"     # quick menu and panels
+text = "#ffffff"
+text_dim = "#ffffff99"
+focus_ring = "#fa9e38"
+button = "#ffffff2e"      # action buttons
+button_focused = "#ffffff"
+button_text_focused = "#000000"
+success = "#5fd38a"
+warning = "#f2c14e"
+error = "#ff6b6b"
+
+[console]
+layout = "home_tiles"     # "cross_menu" is planned
+tile_width = 112
+tile_height = 168
+tile_spacing = 18
+focus_scale = 1.5         # focused tile size (1.0 to 2.0)
+focus_glow = 18.0         # glow blur in pixels, 0 = no glow
+corner_radius = 12.0
+backdrop_dim = 0.55       # 0 = full brightness, 1 = black
+# per_game: the focused game's hero art; image: `background_image` always;
+# color: plain `colors.background`.
+background = "per_game"
+background_image = ""     # path inside this theme folder, e.g. "backgrounds/sky.png"
+show_top_bar = true
+show_clock = true
+show_hints = true
+
+[typography]
+scale = 1.0               # all text sizes (0.75 to 1.5)

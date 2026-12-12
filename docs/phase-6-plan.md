@@ -1,0 +1,117 @@
+# Phase 6 plan: Epic Games Store (sign-in, library, install, launch)
+
+Status: **plan, waiting for the user's OK** (2026-12-12). No Epic code yet.
+
+Goal: Hearth signs into Steam *and* Epic at the same time, shows Epic games
+in the same library (greyed when not installed), installs them, and plays
+them through proton-cachyos with Epic's own auth arguments. Same bar as the
+rest of Hearth: as close to 100% working as we can get before moving on.
+
+## Where the facts come from
+
+Legendary (GPL-3.0, read for facts only, no code copied):
+`legendary/api/egs.py`, `legendary/core.py`, `README.md`.
+
+| Fact | Value | Source |
+|---|---|---|
+| OAuth token | `POST https://account-public-service-prod03.ol.epicgames.com/account/api/oauth/token`, form, HTTP Basic with the launcher client, `token_type=eg1` | egs.py `start_session` |
+| Grants | `authorization_code` (`code`), `refresh_token`, `exchange_code` | egs.py |
+| Login page | `https://www.epicgames.com/id/login?redirectUrl=` + url-encoded `https://www.epicgames.com/id/api/redirect?clientId=<launcher id>&responseType=code`; page shows JSON with `authorizationCode` | egs.py `get_auth_url`, README |
+| Session check | `GET …/account/api/oauth/verify` | egs.py |
+| Library | `GET https://library-service.live.use1a.on.epicgames.com/library/api/public/items?includeMetadata=true`, paged by `responseMetadata.nextCursor` | egs.py |
+| Assets | `GET https://launcher-public-service-prod06.ol.epicgames.com/launcher/api/public/assets/Windows?label=Live` | egs.py |
+| Manifest URL | `…/launcher/api/public/assets/v2/platform/Windows/namespace/{ns}/catalogItem/{id}/app/{app}/label/Live` | egs.py |
+| Catalog (title, art, attributes) | `GET https://catalog-public-service-prod06.ol.epicgames.com/catalog/api/shared/namespace/{ns}/bulk/items?id=…` | egs.py |
+| Launch token | `GET …/account/api/oauth/exchange` → `code` | egs.py `get_game_token` |
+| Ownership token | `POST https://ecommerceintegration-public-service-ecomprod02.ol.epicgames.com/ecommerceintegration/api/public/platforms/EPIC/identities/{account}/ownershipToken`, form `nsCatalogItemId={ns}:{id}`; only when catalog `customAttributes.OwnershipToken == "true"` | egs.py, core.py `prepare_download` |
+| Launch args | `-AUTH_LOGIN=unused -AUTH_PASSWORD=<code> -AUTH_TYPE=exchangecode -epicapp=<app> -epicenv=Prod [-epicovt=<file>] -EpicPortal -epicusername=<name> -epicuserid=<id> -epiclocale=<lang> -epicsandboxid=<ns> [-epicdeploymentid=…]` | core.py `get_launch_parameters` |
+
+This is Epic's **unofficial** launcher API (the launcher's own client id).
+Hearth shows the own-risk notice once, as the hard rules ask.
+
+## Steps (one at a time, each finished and shown before the next)
+
+**6a. Sign-in (backend + Accounts UI + CLI).** New crate
+`crates/providers/hearth-epic`: auth client, token refresh, session verify.
+Refresh token only goes into `hearth-secrets` (never a password; tokens
+redacted in logs). UI: an Epic card next to Steam on Accounts (desktop and
+console Manage), showing signed-in name, sign out, re-sign-in. CLI:
+`hearth epic status|login|logout`.
+
+How the user signs in, two ways behind one switch:
+- **A. Browser + code (default, works today, no new deps).** Hearth asks
+  before opening the default browser at the login page. After sign-in Epic
+  shows a small JSON page; the user copies it (or just the code), Hearth
+  reads the clipboard / paste box, pulls out `authorizationCode` and signs in.
+- **B. Built-in sign-in window (later, needs your OK).** A small WebKitGTK
+  helper that catches the redirect and signs in with no copy step. Needs
+  `pkg install webkit2-gtk_41` (not installed) and a new crate. Only worth it
+  if A feels clunky to you.
+
+**6b. Library.** `hearth library sync` also pulls Epic: library items +
+assets + catalog (title, cover art from `keyImages`, `OwnershipToken`,
+`CanRunOffline`). Rows go in `games` with `provider='epic'` (the schema
+already allows it). Epic and Steam copies of the same game show as two
+entries with a store badge (merging is a later choice). Greyed art when not
+installed, like Steam.
+
+**6c. Find existing installs.** Pick up Epic games already on disk:
+folders with `.egstore/*.manifest`, Legendary/Heroic `installed.json`, and an
+Epic Games Launcher inside a Wine prefix (`LauncherInstalled.dat`). Add-folder
+in the UI checks for `.egstore`.
+
+**6d. Launch.** Play runs the game exe through proton-cachyos in its own
+prefix (`~/.local/share/hearth/prefixes/epic/<app>`), with the auth args
+above; the `.ovt` file goes to `~/.cache/hearth/epic/` and is deleted after.
+Hearth is the parent process, so Stop and playtime work like local games.
+Offline play when `CanRunOffline` is true and the network is down.
+EAC titles follow the same winesud path as on Steam.
+
+**6e. Install / update / verify / uninstall.** Hearth's own downloader:
+Epic's binary/JSON manifest parser, chunk download from the CDN list in the
+manifest response, zlib + SHA-1 checks, resume, shown in the Downloads tab.
+Biggest step; done last so you can sign in and play installed games first.
+
+## Dependencies (FreeBSD notes)
+
+None new for 6a–6e with sign-in way A. Everything is already in the
+workspace and builds here: `reqwest 0.13`, `serde_json`, `url`, `base64`,
+`flate2 1.1` (zlib chunks), `sha1 0.10`, `tokio`, `rusqlite`.
+Way B would add WebKitGTK (pkg `webkit2-gtk_41`) and a binding crate; asked
+separately.
+
+## Schema change (migration `0004_epic.sql`)
+
+```
+CREATE TABLE epic_games (
+    app_name          TEXT PRIMARY KEY,   -- = games.provider_game_id
+    namespace         TEXT NOT NULL,
+    catalog_item_id   TEXT NOT NULL,
+    requires_ot       INTEGER NOT NULL DEFAULT 0,
+    can_run_offline   INTEGER NOT NULL DEFAULT 0,
+    build_version     TEXT,              -- installed build, for updates
+    launch_exe        TEXT,              -- from the manifest
+    launch_args       TEXT               -- extra args from the manifest
+);
+```
+Accounts use the existing `accounts` table (`provider='epic'`).
+
+## How we prove it is 100%
+
+- Unit tests on recorded, redacted JSON (token, library page with cursor,
+  assets, catalog), the login-code parser (whole JSON page, bare code, junk),
+  launch-arg building (with and without `.ovt`, offline), manifest parser on
+  a real manifest file.
+- Live tests only with `HEARTH_TEST_EPIC=1`: sign in, refresh after a
+  restart, library count matches the Epic website, sign out removes the token.
+- End to end on this machine with your account: sign in from the window,
+  see your Epic games, install one small free game, Play, Stop, playtime
+  recorded. Screenshots of each screen.
+- `cargo build && cargo test && cargo clippy --workspace --all-targets -D warnings`
+  and `hearth --doctor` gains an Epic line.
+
+## Questions for you
+
+1. OK to start with 6a using sign-in way A (browser + copy the code)?
+2. Do you already have Epic games on disk anywhere (Heroic, Legendary, or the
+   Epic launcher in Wine)? That decides how much 6c matters.

@@ -1,0 +1,36 @@
+[package]
+name = "hearth"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+hearth-art = { version = "0.1.0", path = "../../crates/hearth-art" }
+reqwest = "0.13"
+hearth-core = { version = "0.1.0", path = "../../crates/hearth-core" }
+hearth-input = { version = "0.1.0", path = "../../crates/hearth-input" }
+hearth-mods = { version = "0.1.0", path = "../../crates/hearth-mods" }
+hearth-nexus = { version = "0.1.0", path = "../../crates/providers/hearth-nexus" }
+hearth-theme = { version = "0.1.0", path = "../../crates/hearth-theme" }
+hearth-platform = { version = "0.1.0", path = "../../crates/hearth-platform" }
+hearth-runners = { version = "0.1.0", path = "../../crates/hearth-runners" }
+hearth-secrets = { version = "0.1.0", path = "../../crates/hearth-secrets", features = ["keyring"] }
+hearth-steam = { version = "0.1.0", path = "../../crates/providers/hearth-steam" }
+iced = { version = "0.14", features = ["tokio", "qr_code", "image-without-codecs"] }
+# image::allocate (pre-loading pictures) is only re-exported by iced with its
+# "image" feature, which would pull in every codec; same crate, already locked.
+iced_runtime = "0.14"
+image = { version = "0.25", default-features = false, features = ["png"] }
+libc = "0.2"
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+serde_json = "1"
+steam-vent = "0.5.0"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "sync", "process", "time"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -1,0 +1,188 @@
+//! `~/.config/hearth/config.toml`. Settings live here, the library lives in
+//! SQLite. Writes are atomic (temp file + rename) so a crash never leaves a
+//! half-written config.
+
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("reading {path}: {source}")]
+    Read { path: PathBuf, source: std::io::Error },
+    #[error("writing {path}: {source}")]
+    Write { path: PathBuf, source: std::io::Error },
+    #[error("{path} is not valid: {source}")]
+    Parse { path: PathBuf, source: toml::de::Error },
+    #[error("serializing config: {0}")]
+    Serialize(#[from] toml::ser::Error),
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub steam: SteamConfig,
+    pub runners: RunnersConfig,
+    /// Extra folders to scan for games (any drive).
+    pub scan_roots: Vec<PathBuf>,
+    pub notices: NoticesConfig,
+    pub console: ConsoleConfig,
+    pub nexus: NexusConfig,
+    pub loot: LootConfig,
+    pub ui: UiConfig,
+}
+
+/// Window look. `scale` multiplies text and icons on top of the scale the
+/// desktop gives the monitor (Wayland/X11 scaling is applied already).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UiConfig {
+    pub scale: f32,
+}
+
+impl Default for UiConfig {
+    fn default() -> Self {
+        Self { scale: 1.0 }
+    }
+}
+
+impl Eq for UiConfig {}
+
+/// Where the load order sort gets LOOT's community rules. Empty = LOOT's
+/// own (github.com/loot/<game>, see `hearth_mods::loot`). A value is a web
+/// address (`https://...`, downloaded at most once a day) or a file on
+/// disk (read as it is, e.g. a masterlist you edit or a fork).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LootConfig {
+    /// Per masterlist name (`skyrimse`, `fallout4`, `morrowind`, ...).
+    pub masterlists: std::collections::BTreeMap<String, String>,
+    pub prelude: String,
+}
+
+/// Nexus Mods. `sso_application` is the application id Nexus Mods staff
+/// issue for their "Sign in with Nexus" (SSO); empty = API key sign-in only.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NexusConfig {
+    pub sso_application: String,
+}
+
+/// The fullscreen console shell (`hearth --console`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ConsoleConfig {
+    /// `home_tiles` (PS5-inspired row of tiles); `cross_menu` comes later.
+    pub layout: String,
+    /// Instant focus changes instead of animations.
+    pub reduce_motion: bool,
+    /// Theme folder name under `~/.local/share/hearth/themes/`
+    /// ("default" = the built-in theme unless that folder exists).
+    pub theme: String,
+}
+
+impl Default for ConsoleConfig {
+    fn default() -> Self {
+        Self { layout: "home_tiles".into(), reduce_motion: false, theme: "default".into() }
+    }
+}
+
+/// One-time notices the user has accepted (build prompt §10).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct NoticesConfig {
+    /// "Store APIs are unofficial; use at your own risk."
+    pub unofficial_api: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SteamConfig {
+    /// Steam home to use instead of `~/.steam/steam`.
+    pub home: Option<PathBuf>,
+    /// Start the Steam client in the tray (`-silent`) when Hearth opens,
+    /// so Play on a Steam game starts at once and no Steam window shows.
+    pub start_with_hearth: bool,
+}
+
+impl Default for SteamConfig {
+    fn default() -> Self {
+        // On by default (user decision 2026-12-08): Steam stays hidden in
+        // the tray so Steam games start without a visible hand-off.
+        Self { home: None, start_with_hearth: true }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RunnersConfig {
+    /// User-added Wine/Proton build directories.
+    pub custom: Vec<PathBuf>,
+    /// Path of the default runner.
+    pub default: Option<PathBuf>,
+    /// Where runner downloads come from: http(s) pkg repo URLs or folders
+    /// of FreeBSD packages (only builds for this OS are offered).
+    pub repos: Vec<String>,
+}
+
+impl Config {
+    /// Loads the file, or returns defaults when it does not exist yet.
+    pub fn load(path: &Path) -> Result<Self, ConfigError> {
+        let text = match std::fs::read_to_string(path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Self::default()),
+            Err(source) => return Err(ConfigError::Read { path: path.into(), source }),
+        };
+        toml::from_str(&text).map_err(|source| ConfigError::Parse { path: path.into(), source })
+    }
+
+    pub fn save(&self, path: &Path) -> Result<(), ConfigError> {
+        let text = toml::to_string_pretty(self)?;
+        let tmp = path.with_extension("toml.tmp");
+        let write = |p: &Path, data: &str| std::fs::write(p, data);
+        write(&tmp, &text).map_err(|source| ConfigError::Write { path: tmp.clone(), source })?;
+        std::fs::rename(&tmp, path).map_err(|source| ConfigError::Write { path: path.into(), source })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn loot_sources_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("config.toml");
+        let mut c = Config::default();
+        c.loot.masterlists.insert("skyrimse".into(), "/home/me/masterlist.yaml".into());
+        c.loot.prelude = "https://example.org/prelude.yaml".into();
+        c.save(&p).unwrap();
+        assert_eq!(Config::load(&p).unwrap(), c);
+    }
+
+    #[test]
+    fn missing_file_gives_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(Config::load(&dir.path().join("none.toml")).unwrap(), Config::default());
+    }
+
+    #[test]
+    fn save_then_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let mut cfg = Config::default();
+        cfg.steam.home = Some("/home/x/.steam/steam".into());
+        cfg.runners.custom.push("/opt/wine-test".into());
+        cfg.scan_roots.push("/mnt/games".into());
+        cfg.save(&path).unwrap();
+        assert_eq!(Config::load(&path).unwrap(), cfg);
+        assert!(!path.with_extension("toml.tmp").exists());
+    }
+
+    #[test]
+    fn typo_is_an_error_not_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "[steam]\nhoem = \"/x\"\n").unwrap();
+        assert!(matches!(Config::load(&path), Err(ConfigError::Parse { .. })));
+    }
+}

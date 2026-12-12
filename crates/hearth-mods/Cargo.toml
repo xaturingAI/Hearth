@@ -1,0 +1,19 @@
+[package]
+name = "hearth-mods"
+description = "Hearth's mod manager: staging, link-based deployment with an exact undo, load order"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1"
+thiserror = "2.0.21"
+roxmltree = "0.21"
+yaml-rust2 = "0.13"
+regex = "1"
+crc32fast = "1"
+
+[dev-dependencies]
+tempfile = "3.27.0"

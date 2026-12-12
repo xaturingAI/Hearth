@@ -1,0 +1,18 @@
+groups:
+  - name: 'eps'
+    after: ['iota']
+  - name: 'Beta'
+    after: ['default']
+  - name: 'gamma'
+    after: ['iota']
+  - name: 'default'
+  - name: 'eta'
+  - name: 'iota'
+    after: ['default']
+plugins:
+  - name: 'P5.esp'
+    group: 'gamma'
+  - name: 'P11.esp'
+    group: 'gamma'
+  - name: 'P14.esp'
+    group: 'eps'

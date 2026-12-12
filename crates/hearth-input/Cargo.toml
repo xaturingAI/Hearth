@@ -1,0 +1,18 @@
+[package]
+name = "hearth-input"
+description = "Controller input for Hearth's console mode: gamepads to navigation events"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[features]
+default = ["sdl"]
+# Gamepads through SDL3 (pkg `sdl3`, links libSDL3.so). Checked on FreeBSD
+# 15.1 with sdl3 3.4.20: an Xbox One S pad is found through SDL's HIDAPI
+# backend without being in the `input` group.
+sdl = ["dep:sdl3"]
+
+[dependencies]
+sdl3 = { version = "0.23", optional = true }
+tracing = "0.1.44"
