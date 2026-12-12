@@ -435,12 +435,24 @@ fn main() -> anyhow::Result<()> {
                 LibraryAction::List { installed } => library_cli::list(&ctx, installed),
             }
         }
-        None => ui::run(if cli.console {
-            ui::Mode::Console
-        } else if cli.mini {
-            ui::Mode::Mini
-        } else {
-            ui::Mode::Desktop
-        }),
+        None => {
+            // Started from the desktop menu there is no terminal to read a
+            // panic in: say why Hearth cannot open, as a notification.
+            if let Err(e) = context::Context::open() {
+                let msg = format!("{e:#}");
+                let _ = std::process::Command::new("notify-send")
+                    .args(["--app-name=Hearth", "--icon=dialog-error", "Hearth could not start", &msg])
+                    .stdin(std::process::Stdio::null())
+                    .status();
+                anyhow::bail!("Hearth could not start: {msg}");
+            }
+            ui::run(if cli.console {
+                ui::Mode::Console
+            } else if cli.mini {
+                ui::Mode::Mini
+            } else {
+                ui::Mode::Desktop
+            })
+        }
     }
 }

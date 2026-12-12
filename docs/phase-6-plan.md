@@ -160,3 +160,37 @@ Changes (migration `0005_tags.sql`, `games.tag`):
   Destiny 2, Borderlands 2, …).
 - **Store filter** in the library: All stores / Steam / Epic Games /
   Added by you.
+
+## 6c–6e built (2026-12-12, later)
+
+- `hearth-epic::manifest`: binary manifests (v13–v24; v22+ ChunksV5 paths
+  with `plain`/secret part, header v4 chunks), old JSON manifests (number
+  blobs, big-endian GUID words), chunk files (zlib, SHA-1 checked).
+  Encrypted manifests/chunks are refused with a clear message (none seen
+  yet). Facts from Legendary `models/manifest.py`, `chunk.py`,
+  `json_manifest.py`, `core.py`.
+- `hearth-epic::install`: size or full SHA-1 check, chunk downloads in
+  first-use order (8 at a time, cache with cap), `.hearthpart` then
+  rename, executable bit, removed-file list for updates.
+- App `epic_install.rs`: Install (folder `<root>/<title>`, root in
+  `[epic] install_root`, default `~/Games/Epic`), Update (changed files by
+  SHA-1 vs saved manifest), Verify (full), Link (existing folder: full
+  check + repair; the player's own entry for that folder hands over
+  playtime, settings and Wine prefix, then is hidden), Uninstall (only
+  manifest files, empty folders; prefix/saves kept). Manifests kept in
+  `<data>/epic/manifests/`. Free-space check before writing.
+- Play: proton-cachyos like local games, args = manifest launch command +
+  Legendary's Epic args (exchange code, `.ovt` when required, offline
+  start with an empty code when `CanRunOffline`), working dir = exe folder.
+  `-AUTH_PASSWORD` is redacted in printed commands.
+- UI: Install / Change… / "I already have it on a drive…", Update,
+  Verify files, Uninstall… (confirm), Downloads entries (source Epic),
+  launch settings for Epic games, "Hide from library" on every game and a
+  Hidden view with "Show again".
+- CLI: `hearth epic install|update|verify|link|uninstall`.
+- Tested live: Minit installed (105 MB, 62 s), verified, uninstalled
+  (only game files removed), reinstalled and played (user got in-game).
+  Minit's start crash ("Async Event: HTTP … oCameraInit") is the game's
+  dead camera server (minit.camera now redirects to minitgame.com); fix
+  per game: env `http_proxy`/`https_proxy=http://127.0.0.1:9` (set for
+  Minit). 20XX (JSON manifest) and Ghostrunner link: see status.md.
