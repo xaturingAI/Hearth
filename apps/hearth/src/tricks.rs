@@ -32,7 +32,8 @@ impl GameWine {
 /// Finds the prefix and Wine for `game`.
 /// - Steam game: `<library>/steamapps/compatdata/<appid>/pfx` with
 ///   proton-cachyos (what Steam runs it with here), like protontricks.
-/// - Local Windows program: the prefix and runner Play would use.
+/// - Local Windows program or Epic game: the prefix and runner Play would
+///   use.
 pub fn for_game(db: &mut Database, paths: &Paths, config: &Config, game: &GameRow) -> anyhow::Result<GameWine> {
     let runners = crate::launch::runners(db, config)?;
     match game.provider {
@@ -52,8 +53,16 @@ pub fn for_game(db: &mut Database, paths: &Paths, config: &Config, game: &GameRo
                 .ok_or_else(|| anyhow::anyhow!("no Proton runner found (proton-cachyos is expected in {})", hearth_runners::PROTON_CACHYOS_DIR))?;
             Ok(GameWine { tools: WineTools::for_runner(runner)?, pfx: compat.join("pfx"), runner: runner.name.clone(), proton: true })
         }
-        ProviderId::Local => {
-            let target = game.target.clone().ok_or_else(|| anyhow::anyhow!("this entry has nothing to start"))?;
+        ProviderId::Local | ProviderId::Epic => {
+            let target = if game.provider == ProviderId::Epic {
+                let inst = db.epic_install(&game.provider_game_id)?.ok_or_else(|| anyhow::anyhow!("{} is not installed", game.title))?;
+                if !inst.path.is_dir() {
+                    anyhow::bail!("{} is installed on a drive that is not mounted", game.title);
+                }
+                hearth_epic::install::file_path(&inst.path, &inst.launch_exe)?.to_string_lossy().into_owned()
+            } else {
+                game.target.clone().ok_or_else(|| anyhow::anyhow!("this entry has nothing to start"))?
+            };
             if !hearth_runners::pe::is_windows_program(Path::new(&target)) {
                 anyhow::bail!("{} is not a Windows program, so it has no Wine prefix", game.title);
             }

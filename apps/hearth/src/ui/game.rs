@@ -437,7 +437,7 @@ pub fn view<'a>(app: &'a App, g: &'a GameRow) -> Element<'a, Message> {
     // Wine tools: Steam games (Proton prefix) and local Windows programs.
     let windows_local = g.provider == ProviderId::Local
         && g.target.as_deref().is_some_and(|t| hearth_runners::pe::is_windows_program(std::path::Path::new(t)));
-    if windows_local || (g.provider == ProviderId::Steam && g.installed_here()) {
+    if windows_local || (matches!(g.provider, ProviderId::Steam | ProviderId::Epic) && g.installed_here()) {
         actions = actions.push(button("Wine tools").style(button::secondary).on_press(Message::Nav(Page::Tricks(g.id))));
     }
     if g.provider == ProviderId::Local || (g.provider == ProviderId::Steam && g.installed_here()) {
