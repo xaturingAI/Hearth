@@ -6,6 +6,22 @@ use crate::models::{ArtSlot, Category, ProviderId};
 use rusqlite::{OptionalExtension, params};
 use std::path::PathBuf;
 
+/// `games.tag` of Unreal Engine content (plugins, Blueprints, sample
+/// projects, the engine). Hidden in the library unless the user shows it.
+pub const TAG_UNREAL: &str = "unreal_engine";
+/// `games.tag` of Fab assets for other game engines (Unity packs). Hidden
+/// together with Unreal Engine content.
+pub const TAG_FAB: &str = "fab_asset";
+
+/// Words for a tag in the UI.
+pub fn tag_label(tag: &str) -> &str {
+    match tag {
+        TAG_UNREAL => "Unreal Engine",
+        TAG_FAB => "Fab asset",
+        other => other,
+    }
+}
+
 /// One game the store says the account owns.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoreGame {
@@ -15,6 +31,8 @@ pub struct StoreGame {
     pub category: Category,
     pub playtime_minutes: Option<u32>,
     pub last_played: Option<i64>,
+    /// Store tag ([`TAG_UNREAL`]), None for most games.
+    pub tag: Option<String>,
 }
 
 /// One install found on disk (e.g. a Steam appmanifest).
@@ -68,6 +86,71 @@ pub struct GameRow {
     pub install: Option<InstallInfo>,
     pub target: Option<String>,
     pub art: ArtPaths,
+    /// Store tag, e.g. [`TAG_UNREAL`].
+    pub tag: Option<String>,
+}
+
+impl GameRow {
+    pub fn is_unreal(&self) -> bool {
+        self.tag.as_deref() == Some(TAG_UNREAL)
+    }
+
+    /// Unreal Engine content or another engine's Fab asset: not a game,
+    /// hidden unless the user shows it.
+    pub fn is_engine_content(&self) -> bool {
+        matches!(self.tag.as_deref(), Some(TAG_UNREAL | TAG_FAB))
+    }
+}
+
+/// Title as compared across stores: letters and digits only, lower case,
+/// without ™/®/© ("BioShock™ Remastered" = "Bioshock Remastered").
+pub fn title_key(title: &str) -> String {
+    title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+/// Which copy of a game owned on several stores is shown: one installed
+/// here, then one installed on a drive that is offline, then the one
+/// played most, then Steam before Epic before GOG, then the oldest row.
+fn copy_rank(g: &GameRow) -> (bool, bool, u32, std::cmp::Reverse<u8>, std::cmp::Reverse<i64>) {
+    let store = match g.provider {
+        ProviderId::Steam => 0,
+        ProviderId::Epic => 1,
+        ProviderId::Gog => 2,
+        ProviderId::Local => 3,
+    };
+    (g.installed_here(), g.install.is_some(), g.playtime_minutes, std::cmp::Reverse(store), std::cmp::Reverse(g.id))
+}
+
+/// Keeps one copy of each store game with the same title (see
+/// [`copy_rank`]); order is kept. Entries the user added are never merged.
+pub fn one_per_title(rows: Vec<&GameRow>) -> Vec<&GameRow> {
+    let mut best: std::collections::HashMap<String, &GameRow> = std::collections::HashMap::new();
+    for g in rows.iter().filter(|g| g.provider != ProviderId::Local) {
+        let e = best.entry(title_key(&g.title)).or_insert(g);
+        if copy_rank(g) > copy_rank(e) {
+            *e = g;
+        }
+    }
+    rows.into_iter().filter(|g| g.provider == ProviderId::Local || best.get(&title_key(&g.title)).is_some_and(|b| b.id == g.id)).collect()
+}
+
+/// For each store game, the other stores it is also owned on (same title).
+pub fn other_stores(games: &[GameRow]) -> std::collections::HashMap<i64, Vec<ProviderId>> {
+    let mut by_title: std::collections::HashMap<String, Vec<&GameRow>> = std::collections::HashMap::new();
+    for g in games.iter().filter(|g| g.provider != ProviderId::Local && !g.is_engine_content()) {
+        by_title.entry(title_key(&g.title)).or_default().push(g);
+    }
+    let mut out = std::collections::HashMap::new();
+    for group in by_title.values().filter(|v| v.len() > 1) {
+        for g in group {
+            let mut others: Vec<ProviderId> = group.iter().filter(|o| o.provider != g.provider).map(|o| o.provider).collect();
+            others.dedup();
+            if !others.is_empty() {
+                out.insert(g.id, others);
+            }
+        }
+    }
+    out
 }
 
 impl GameRow {
@@ -138,10 +221,11 @@ impl Database {
         for g in games {
             tx.execute(
                 "INSERT INTO games (provider, provider_game_id, title, sort_title, category, owned,
-                                    store_playtime_minutes, store_last_played, added_at, updated_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7, ?8, ?8)
+                                    store_playtime_minutes, store_last_played, added_at, updated_at, tag)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 1, ?6, ?7, ?8, ?8, ?9)
                  ON CONFLICT (provider, provider_game_id) DO UPDATE SET
                      title = excluded.title, sort_title = excluded.sort_title, owned = 1,
+                     category = excluded.category, tag = excluded.tag,
                      store_playtime_minutes = excluded.store_playtime_minutes,
                      store_last_played = excluded.store_last_played, updated_at = excluded.updated_at",
                 params![
@@ -152,7 +236,8 @@ impl Database {
                     g.category.as_str(),
                     g.playtime_minutes,
                     g.last_played,
-                    now
+                    now,
+                    g.tag
                 ],
             )?;
         }
@@ -388,7 +473,7 @@ impl Database {
                                   WHERE s.game_id = g.id AND ended_at IS NOT NULL), 0)),
                     max(coalesce(g.store_last_played, 0),
                         coalesce((SELECT max(started_at) FROM play_sessions s WHERE s.game_id = g.id), 0)),
-                    i.path, i.size_bytes, i.offline
+                    i.path, i.size_bytes, i.offline, g.tag
              FROM games g
              LEFT JOIN installs i ON i.id = (SELECT id FROM installs WHERE game_id = g.id ORDER BY offline, id LIMIT 1)
              WHERE g.hidden = 0 AND (g.owned = 1 OR i.path IS NOT NULL)
@@ -420,6 +505,7 @@ impl Database {
                     None => None,
                 },
                 art: ArtPaths::default(),
+                tag: r.get(14)?,
             })
         })?;
         let mut games: Vec<GameRow> = rows.collect::<Result<_, _>>()?;
@@ -638,7 +724,66 @@ mod tests {
             category: Category::Game,
             playtime_minutes: Some(60),
             last_played: Some(1_700_000_000),
+            tag: None,
         }
+    }
+
+    fn row(id: i64, provider: ProviderId, title: &str, installed: bool, minutes: u32) -> GameRow {
+        GameRow {
+            id,
+            provider,
+            provider_game_id: id.to_string(),
+            title: title.into(),
+            sort_key: title.to_lowercase(),
+            category: Category::Game,
+            favorite: false,
+            owned: true,
+            playtime_minutes: minutes,
+            last_played: None,
+            install: installed.then(|| InstallInfo { path: "/x".into(), size_bytes: None, offline: false }),
+            target: None,
+            art: ArtPaths::default(),
+            tag: None,
+        }
+    }
+
+    #[test]
+    fn games_owned_twice_show_once() {
+        let rows = [
+            row(1, ProviderId::Steam, "BioShock™ Remastered", false, 0),
+            row(2, ProviderId::Epic, "Bioshock Remastered", true, 0),
+            row(3, ProviderId::Epic, "Alan Wake", false, 0),
+            row(4, ProviderId::Steam, "Hades", false, 5),
+            row(5, ProviderId::Epic, "Hades", false, 0),
+            row(6, ProviderId::Local, "Hades", false, 0),
+            row(7, ProviderId::Steam, "Control", false, 0),
+            row(8, ProviderId::Epic, "Control", false, 0),
+        ];
+        let kept: Vec<i64> = one_per_title(rows.iter().collect()).iter().map(|g| g.id).collect();
+        // Installed copy wins; played copy wins; Steam wins a tie; local stays.
+        assert_eq!(kept, [2, 3, 4, 6, 7]);
+        let also = other_stores(&rows);
+        assert_eq!(also.get(&2), Some(&vec![ProviderId::Steam]));
+        assert_eq!(also.get(&7), Some(&vec![ProviderId::Epic]));
+        assert!(!also.contains_key(&3) && !also.contains_key(&6));
+        assert_eq!(title_key("BioShock™ 2: Remastered"), "bioshock2remastered");
+    }
+
+    #[test]
+    fn resync_updates_category_and_tag() {
+        let mut db = Database::open_in_memory().unwrap();
+        db.sync_owned(ProviderId::Epic, &[game("Blockout_5.4", "Blockout Tools Plugin")]).unwrap();
+        let mut g = game("Blockout_5.4", "Blockout Tools Plugin");
+        g.category = Category::Tool;
+        g.tag = Some(TAG_UNREAL.into());
+        db.sync_owned(ProviderId::Epic, &[g]).unwrap();
+        let rows = db.games().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].category, Category::Tool);
+        assert!(rows[0].is_unreal());
+        // Gone from the owned list and not installed: not shown any more.
+        db.sync_owned(ProviderId::Epic, &[]).unwrap();
+        assert!(db.games().unwrap().is_empty());
     }
 
     #[test]

@@ -305,6 +305,8 @@ impl App {
     fn debug_screenshot_page(&mut self) -> Task<Message> {
         match std::env::var("HEARTH_SCREENSHOT_PAGE").as_deref() {
             Ok("list") => self.lib = library::LibraryView::list_mode(),
+            Ok("list-epic") => self.lib = library::LibraryView::for_store(library::Store::Epic),
+            Ok("list-tools") => self.lib = library::LibraryView::showing(library::Show::AppsAndTools),
             Ok("accounts") => self.page = Page::Accounts,
             Ok("accounts-epic") => {
                 // Starts a real Epic device sign-in (the browser is not

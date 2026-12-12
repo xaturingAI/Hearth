@@ -13,6 +13,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/0002_library.sql"),
     include_str!("../migrations/0003_steam_direct.sql"),
     include_str!("../migrations/0004_epic.sql"),
+    include_str!("../migrations/0005_tags.sql"),
 ];
 
 #[derive(Debug, thiserror::Error)]

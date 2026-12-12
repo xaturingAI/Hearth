@@ -151,6 +151,7 @@ mod tests {
             install: None,
             target: None,
             art: ArtPaths::default(),
+            tag: None,
         }
     }
 

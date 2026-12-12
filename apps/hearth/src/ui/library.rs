@@ -5,6 +5,7 @@ use hearth_core::library::GameRow;
 use hearth_core::models::{Category, ProviderId};
 use iced::widget::{button, column, container, grid, image, pick_list, row, scrollable, space, stack, text, text_input};
 use iced::{Alignment, Background, Border, Color, ContentFit, Element, Length, Task};
+use std::collections::HashMap;
 use std::fmt;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -14,15 +15,26 @@ pub enum Show {
     Installed,
     Favorites,
     AppsAndTools,
+    /// Epic's Unreal Engine content (only offered when shown in settings).
+    Unreal,
     All,
 }
 
 impl Show {
-    const ALL: [Show; 5] = [Show::Games, Show::Installed, Show::Favorites, Show::AppsAndTools, Show::All];
+    const ALL: [Show; 6] = [Show::Games, Show::Installed, Show::Favorites, Show::AppsAndTools, Show::Unreal, Show::All];
 
-    fn keeps(self, g: &GameRow) -> bool {
+    /// The filters to offer: "Unreal Engine" only while that content is shown.
+    fn offered(show_unreal: bool) -> Vec<Show> {
+        Show::ALL.into_iter().filter(|s| *s != Show::Unreal || show_unreal).collect()
+    }
+
+    fn keeps(self, g: &GameRow, show_unreal: bool) -> bool {
+        if g.is_engine_content() && !show_unreal {
+            return false;
+        }
         let game_like = matches!(g.category, Category::Game);
         match self {
+            Show::Unreal => g.is_engine_content(),
             Show::Games => game_like,
             Show::Installed => g.install.is_some(),
             Show::Favorites => g.favorite,
@@ -39,7 +51,42 @@ impl fmt::Display for Show {
             Show::Installed => "Installed",
             Show::Favorites => "Favorites",
             Show::AppsAndTools => "Apps and tools",
+            Show::Unreal => "Unreal Engine & Fab",
             Show::All => "Everything",
+        })
+    }
+}
+
+/// Which store's games to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Store {
+    #[default]
+    All,
+    Steam,
+    Epic,
+    Added,
+}
+
+impl Store {
+    const ALL: [Store; 4] = [Store::All, Store::Steam, Store::Epic, Store::Added];
+
+    fn keeps(self, g: &GameRow) -> bool {
+        match self {
+            Store::All => true,
+            Store::Steam => g.provider == ProviderId::Steam,
+            Store::Epic => g.provider == ProviderId::Epic,
+            Store::Added => g.provider == ProviderId::Local,
+        }
+    }
+}
+
+impl fmt::Display for Store {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Store::All => "All stores",
+            Store::Steam => "Steam",
+            Store::Epic => "Epic Games",
+            Store::Added => "Added by you",
         })
     }
 }
@@ -70,11 +117,33 @@ impl fmt::Display for Sort {
 pub struct LibraryView {
     search: String,
     show: Show,
+    store: Store,
     sort: Sort,
     list: bool,
 }
 
+/// Library settings that shape what is listed (from the config).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Shown {
+    pub unreal: bool,
+    pub duplicates: bool,
+}
+
+impl Shown {
+    pub fn from(c: &hearth_core::Config) -> Self {
+        Shown { unreal: c.library.show_unreal_engine, duplicates: c.library.show_duplicates }
+    }
+}
+
 impl LibraryView {
+    pub fn for_store(store: Store) -> Self {
+        Self { store, list: true, ..Self::default() }
+    }
+
+    pub fn showing(show: Show) -> Self {
+        Self { show, list: true, ..Self::default() }
+    }
+
     pub fn list_mode() -> Self {
         Self { list: true, ..Self::default() }
     }
@@ -87,6 +156,11 @@ pub enum Msg {
     Sort(Sort),
     ToggleList,
     Favorite(i64, bool),
+    /// Show or hide Epic's Unreal Engine content (saved in the config).
+    ShowUnreal(bool),
+    Store(Store),
+    /// Show every copy of games owned on two stores (saved in the config).
+    ShowDuplicates(bool),
 }
 
 pub fn update(app: &mut App, m: Msg) -> Task<Message> {
@@ -94,7 +168,23 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
         Msg::Search(s) => app.lib.search = s,
         Msg::Show(s) => app.lib.show = s,
         Msg::Sort(s) => app.lib.sort = s,
+        Msg::Store(s) => app.lib.store = s,
+        Msg::ShowDuplicates(on) => {
+            app.ctx.config.library.show_duplicates = on;
+            if let Err(e) = app.ctx.save_config() {
+                tracing::warn!("saving config: {e}");
+            }
+        }
         Msg::ToggleList => app.lib.list = !app.lib.list,
+        Msg::ShowUnreal(on) => {
+            app.ctx.config.library.show_unreal_engine = on;
+            if let Err(e) = app.ctx.save_config() {
+                tracing::warn!("saving config: {e}");
+            }
+            if !on && app.lib.show == Show::Unreal {
+                app.lib.show = Show::AppsAndTools;
+            }
+        }
         Msg::Favorite(id, on) => {
             if let Err(e) = app.ctx.db.set_favorite(id, on) {
                 tracing::warn!("favorite: {e}");
@@ -106,13 +196,19 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
 }
 
 /// Entries matching the search and filter, in the chosen order.
-fn visible<'a>(games: &'a [GameRow], v: &LibraryView) -> Vec<&'a GameRow> {
+/// With "All stores", a game owned on two stores is listed once unless
+/// the user asked to see every copy.
+fn visible<'a>(games: &'a [GameRow], v: &LibraryView, shown: Shown) -> Vec<&'a GameRow> {
     let needle = v.search.trim().to_lowercase();
     let mut out: Vec<&GameRow> = games
         .iter()
-        .filter(|g| v.show.keeps(g))
+        .filter(|g| v.show.keeps(g, shown.unreal))
+        .filter(|g| v.store.keeps(g))
         .filter(|g| needle.is_empty() || g.title.to_lowercase().contains(&needle))
         .collect();
+    if v.store == Store::All && !shown.duplicates {
+        out = hearth_core::library::one_per_title(out);
+    }
     match v.sort {
         Sort::Title => {} // the database returns title order
         Sort::Recent => out.sort_by_key(|g| std::cmp::Reverse(g.last_played.unwrap_or(0))),
@@ -213,7 +309,13 @@ fn store_label(p: ProviderId) -> &'static str {
     }
 }
 
-fn tile<'a>(app: &'a App, g: &'a GameRow) -> Element<'a, Message> {
+/// "Also on Epic" for a game owned on other stores too.
+fn also_on(also: &HashMap<i64, Vec<ProviderId>>, g: &GameRow) -> Option<String> {
+    let others = also.get(&g.id)?;
+    Some(format!("Also on {}", others.iter().map(|p| store_label(*p)).collect::<Vec<_>>().join(", ")))
+}
+
+fn tile<'a>(app: &'a App, g: &'a GameRow, also: &HashMap<i64, Vec<ProviderId>>) -> Element<'a, Message> {
     let mut overlay = column![].padding(6);
     if let Some(b) = install_badge(g) {
         overlay = overlay.push(b);
@@ -223,6 +325,15 @@ fn tile<'a>(app: &'a App, g: &'a GameRow) -> Element<'a, Message> {
     // Long titles wrap to a second line inside the tile (never into the
     // next one); the two-line box keeps every tile the same height.
     let title = container(text(&g.title).size(13).wrapping(text::Wrapping::WordOrGlyph).width(Length::Fill)).height(36).width(Length::Fill).clip(true);
+    let sub = if let Some(t) = g.tag.as_deref() {
+        hearth_core::library::tag_label(t).to_owned()
+    } else {
+        match also_on(also, g) {
+            Some(a) if sub.is_empty() => format!("{} · {a}", store_label(g.provider)),
+            Some(a) => format!("{sub} · {a}"),
+            None => sub,
+        }
+    };
     let body = column![art, title, text(sub).size(11).style(text::secondary)].spacing(4);
     button(body).padding(4).style(button::text).on_press(Message::Nav(Page::Game(g.id))).into()
 }
@@ -238,23 +349,40 @@ fn icon<'a>(app: &'a App, g: &'a GameRow, size: f32) -> Element<'a, Message> {
     }
 }
 
-fn list_row<'a>(app: &'a App, g: &'a GameRow) -> Element<'a, Message> {
+fn list_row<'a>(app: &'a App, g: &'a GameRow, also: &HashMap<i64, Vec<ProviderId>>) -> Element<'a, Message> {
     let mut r = row![icon(app, g, 32.0), text(&g.title).size(15).width(Length::Fill)].spacing(12).align_y(Alignment::Center);
     if let Some(b) = install_badge(g) {
         r = r.push(b);
     }
-    r = r.push(text(store_label(g.provider)).size(12).width(60).style(text::secondary));
+    if let Some(t) = g.tag.as_deref() {
+        r = r.push(badge(hearth_core::library::tag_label(t), Color::from_rgb(0.20, 0.25, 0.40)));
+    }
+    let stores = match also.get(&g.id) {
+        Some(o) => std::iter::once(g.provider).chain(o.iter().copied()).map(store_label).collect::<Vec<_>>().join(" + "),
+        None => store_label(g.provider).to_owned(),
+    };
+    r = r.push(text(stores).size(12).width(90).style(text::secondary));
     r = r.push(text(playtime(g.playtime_minutes)).size(12).width(70).style(text::secondary));
     button(r).padding([4, 8]).width(Length::Fill).style(button::text).on_press(Message::Nav(Page::Game(g.id))).into()
 }
 
 pub fn view(app: &App) -> Element<'_, Message> {
     let v = &app.lib;
-    let shown = visible(&app.games, v);
+    let opts = Shown::from(&app.ctx.config);
+    let show_unreal = opts.unreal;
+    let shown = visible(&app.games, v, opts);
+    let also = hearth_core::library::other_stores(&app.games);
+    let merged = if v.store == Store::All && !opts.duplicates {
+        visible(&app.games, &LibraryView { store: Store::All, search: v.search.clone(), show: v.show, sort: v.sort, list: v.list }, Shown { duplicates: true, ..opts }).len() - shown.len()
+    } else {
+        0
+    };
+    let hidden_unreal = if show_unreal { 0 } else { app.games.iter().filter(|g| g.is_engine_content()).count() };
     let lm = Message::Lib;
     let toolbar = row![
         text_input("Search your library", &v.search).on_input(move |s| lm(Msg::Search(s))).width(Length::Fill),
-        pick_list(Show::ALL, Some(v.show), |s| Message::Lib(Msg::Show(s))),
+        pick_list(Show::offered(show_unreal), Some(v.show), |s| Message::Lib(Msg::Show(s))),
+        pick_list(Store::ALL, Some(v.store), |s| Message::Lib(Msg::Store(s))),
         pick_list(Sort::ALL, Some(v.sort), |s| Message::Lib(Msg::Sort(s))),
         button(if v.list { "Grid" } else { "List" }).style(button::secondary).on_press(Message::Lib(Msg::ToggleList)),
     ]
@@ -274,16 +402,54 @@ pub fn view(app: &App) -> Element<'_, Message> {
     if let Some(s) = steam::summary(&app.steam) {
         header = header.push(text(s).size(13).style(text::secondary));
     }
+    if merged > 0 {
+        header = header.push(
+            row![
+                text(format!("{merged} games you own on two stores are shown once (the installed or most played copy).")).size(13).style(text::secondary),
+                button(text("Show both copies").size(13)).style(button::text).on_press(Message::Lib(Msg::ShowDuplicates(true))),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        );
+    } else if opts.duplicates && v.store == Store::All && !also.is_empty() {
+        header = header.push(
+            row![
+                text("Games you own on two stores are listed once per store.").size(13).style(text::secondary),
+                button(text("Show them once").size(13)).style(button::text).on_press(Message::Lib(Msg::ShowDuplicates(false))),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        );
+    }
+    if hidden_unreal > 0 && matches!(v.show, Show::AppsAndTools | Show::All) {
+        header = header.push(
+            row![
+                text(format!("{hidden_unreal} Unreal Engine items and Fab assets from Epic are hidden (game engines do not run on FreeBSD).")).size(13).style(text::secondary),
+                button(text("Show them").size(13)).style(button::text).on_press(Message::Lib(Msg::ShowUnreal(true))),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        );
+    } else if show_unreal && v.show == Show::Unreal {
+        header = header.push(
+            row![
+                text("Unreal Engine content and Fab assets from Epic: plugins, Blueprints, sample projects, asset packs.").size(13).style(text::secondary),
+                button(text("Hide them again").size(13)).style(button::text).on_press(Message::Lib(Msg::ShowUnreal(false))),
+            ]
+            .spacing(6)
+            .align_y(Alignment::Center),
+        );
+    }
 
     let content: Element<'_, Message> = if shown.is_empty() {
         container(text(if app.games.is_empty() { "No games yet." } else { "Nothing matches." }).size(16))
             .padding(40)
             .into()
     } else if v.list {
-        column(shown.into_iter().map(|g| list_row(app, g))).spacing(2).into()
+        column(shown.into_iter().map(|g| list_row(app, g, &also))).spacing(2).into()
     } else {
         // 2:3 art plus two lines of text.
-        grid(shown.into_iter().map(|g| tile(app, g))).fluid(170).spacing(14).height(grid::aspect_ratio(170, 318)).into()
+        grid(shown.into_iter().map(|g| tile(app, g, &also))).fluid(170).spacing(14).height(grid::aspect_ratio(170, 318)).into()
     };
     column![
         container(header).padding([20, 24]),
@@ -302,6 +468,9 @@ pub fn mini(app: &App) -> Element<'_, Message> {
         .filter(|g| g.category == Category::Game || g.provider == ProviderId::Local)
         .filter(|g| needle.is_empty() || g.title.to_lowercase().contains(&needle))
         .collect();
+    if !app.ctx.config.library.show_duplicates {
+        shown = hearth_core::library::one_per_title(shown);
+    }
     shown.sort_by_key(|g| (!g.favorite, std::cmp::Reverse(g.last_played.unwrap_or(0))));
     let rows = shown.into_iter().map(|g| {
         let icon = icon(app, g, 28.0);
@@ -371,7 +540,24 @@ mod tests {
             install: installed.then(|| InstallInfo { path: "/x".into(), size_bytes: None, offline: false }),
             target: None,
             art: ArtPaths::default(),
+            tag: None,
         }
+    }
+
+    #[test]
+    fn unreal_content_is_hidden_unless_shown() {
+        let mut ue = g(4, "Blockout Tools Plugin", Category::Tool, false, 0, 0);
+        ue.tag = Some(hearth_core::library::TAG_UNREAL.into());
+        let games = vec![g(1, "Alpha", Category::Game, true, 10, 5), g(2, "Some App", Category::App, false, 0, 0), ue];
+        let mut v = LibraryView { show: Show::AppsAndTools, ..LibraryView::default() };
+        assert_eq!(visible(&games, &v, Shown::default()).iter().map(|g| g.id).collect::<Vec<_>>(), [2]);
+        assert_eq!(visible(&games, &v, Shown { unreal: true, duplicates: false }).len(), 2);
+        v.show = Show::All;
+        assert_eq!(visible(&games, &v, Shown::default()).len(), 2);
+        v.show = Show::Unreal;
+        assert_eq!(visible(&games, &v, Shown { unreal: true, duplicates: false }).iter().map(|g| g.id).collect::<Vec<_>>(), [4]);
+        assert!(!Show::offered(false).contains(&Show::Unreal));
+        assert!(Show::offered(true).contains(&Show::Unreal));
     }
 
     #[test]
@@ -382,19 +568,19 @@ mod tests {
             g(3, "Proton 9.0", Category::Tool, true, 0, 0),
         ];
         let mut v = LibraryView::default();
-        assert_eq!(visible(&games, &v).len(), 2, "tools are not games");
+        assert_eq!(visible(&games, &v, Shown::default()).len(), 2, "tools are not games");
         v.show = Show::Installed;
-        assert_eq!(visible(&games, &v).len(), 2);
+        assert_eq!(visible(&games, &v, Shown::default()).len(), 2);
         v.show = Show::Favorites;
-        assert_eq!(visible(&games, &v)[0].id, 3);
+        assert_eq!(visible(&games, &v, Shown::default())[0].id, 3);
         v.show = Show::All;
         v.search = "BET".into();
-        assert_eq!(visible(&games, &v)[0].id, 2);
+        assert_eq!(visible(&games, &v, Shown::default())[0].id, 2);
         v.search.clear();
         v.sort = Sort::Recent;
-        assert_eq!(visible(&games, &v)[0].id, 2);
+        assert_eq!(visible(&games, &v, Shown::default())[0].id, 2);
         v.sort = Sort::Playtime;
-        assert_eq!(visible(&games, &v)[0].id, 2);
+        assert_eq!(visible(&games, &v, Shown::default())[0].id, 2);
     }
 
     #[test]

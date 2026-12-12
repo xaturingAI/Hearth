@@ -107,6 +107,7 @@ pub async fn run(input: SyncInput, progress: UnboundedSender<Progress>) -> anyho
                         category: if local::is_steam_tool(e.game.appid, &e.game.name) { Category::Tool } else { Category::Game },
                         playtime_minutes: Some(e.game.playtime_minutes),
                         last_played: e.game.last_played,
+                        tag: None,
                     })
                     .collect();
                 db.sync_owned(ProviderId::Steam, &games)?;

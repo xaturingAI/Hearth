@@ -127,6 +127,9 @@ enum EpicAction {
     Logout,
     /// Load the owned Epic library into Hearth.
     Sync,
+    /// Debug: print Epic's catalog entry for an app name (JSON).
+    #[command(hide = true)]
+    Catalog { app_name: String },
 }
 
 #[derive(Debug, Subcommand)]
@@ -314,6 +317,7 @@ fn main() -> anyhow::Result<()> {
                 EpicAction::Code { pasted } => epic_cli::code(&mut ctx, pasted),
                 EpicAction::Logout => epic_cli::logout(&ctx),
                 EpicAction::Sync => epic_cli::sync_cmd(&mut ctx),
+                EpicAction::Catalog { app_name } => epic_cli::catalog(&ctx, &app_name),
             }
         }
         Some(Command::Launch { game }) => {

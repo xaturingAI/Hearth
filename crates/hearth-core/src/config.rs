@@ -29,6 +29,19 @@ pub struct Config {
     pub nexus: NexusConfig,
     pub loot: LootConfig,
     pub ui: UiConfig,
+    pub library: LibraryConfig,
+}
+
+/// What the library shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LibraryConfig {
+    /// Show Unreal Engine content from Epic (plugins, Blueprints, sample
+    /// projects). Off by default: the engine does not run on the BSDs.
+    pub show_unreal_engine: bool,
+    /// Show every copy of a game owned on more than one store (Steam and
+    /// Epic). Off by default: one entry per game.
+    pub show_duplicates: bool,
 }
 
 /// Window look. `scale` multiplies text and icons on top of the scale the

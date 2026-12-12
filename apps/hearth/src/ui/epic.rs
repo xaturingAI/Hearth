@@ -10,7 +10,7 @@ use crate::epic;
 use hearth_core::db::AccountRow;
 use hearth_core::models::AuthState;
 use hearth_epic::DeviceLogin;
-use iced::widget::{button, column, container, row, text, text_input};
+use iced::widget::{button, checkbox, column, container, row, text, text_input};
 use iced::{Element, Length, Task};
 
 pub enum Epic {
@@ -269,6 +269,10 @@ pub fn card(app: &App) -> Element<'_, Message> {
                 text(format!("Signed in as {name}")).size(18),
                 text(if app.sync.is_some() && games == 0 { "Loading your Epic games…".to_owned() } else { format!("{games} Epic games in your library") }).size(14),
                 text("Hearth signs you in again on its own next time.").size(13),
+                checkbox(app.ctx.config.library.show_unreal_engine)
+                    .label("Show Unreal Engine content and Fab assets in the library")
+                    .on_toggle(|on| Message::Lib(super::library::Msg::ShowUnreal(on))),
+                text("Plugins, Blueprints, sample projects and asset packs. They need a game engine, which does not run on FreeBSD, so they are hidden by default.").size(13),
                 button("Sign out").on_press(m(Msg::SignOut)).style(button::secondary),
             ]
             .spacing(10)

@@ -137,3 +137,26 @@ Accounts use the existing `accounts` table (`provider='epic'`).
 1. OK to start with 6a using sign-in way A (browser + copy the code)?
 2. Do you already have Epic games on disk anywhere (Heroic, Legendary, or the
    Epic launcher in Wine)? That decides how much 6c matters.
+
+## After the first real sign-in (2026-12-12)
+
+User signed in; first sync listed ~1,570 Epic items, mostly Unreal Engine
+marketplace content, many repeated (one app name per engine version).
+Changes (migration `0005_tags.sql`, `games.tag`):
+- **One entry per catalog item** (`library::pick_entry`): 747 entries.
+- **Unreal Engine tag** (`unreal_engine`): category under
+  `asset-format/game-engine/unreal-engine`, a release with
+  `compatibleApps: UE_*`, namespace `ue`, or Epic's `engines` category
+  (UT Editor, ARK ModKit). **Fab asset tag** (`fab_asset`): `asset-format…`
+  or `type/format-item` (Unity/FBX packs, "… Format Audience"). Both are
+  category tool and hidden unless `[library] show_unreal_engine = true`
+  (library note "Show them", Epic card checkbox, tab "Unreal Engine & Fab").
+  Live result: 448 Unreal + 13 Fab hidden, 285 games + Discord shown.
+- **Games owned on two stores show once** (`library::one_per_title`, title
+  compared without punctuation/™): installed copy, then most played, then
+  Steam. "Also on Epic" on the tile, "Epic + Steam" in the list,
+  `[library] show_duplicates` to list every copy. Console and Mini always
+  show one copy. Live: 10 games merged (BioShock ×3, Fallout: New Vegas,
+  Destiny 2, Borderlands 2, …).
+- **Store filter** in the library: All stores / Steam / Epic Games /
+  Added by you.

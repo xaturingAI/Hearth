@@ -72,7 +72,7 @@ pub fn sync_cmd(ctx: &mut Context) -> anyhow::Result<()> {
 
 fn sync(ctx: &mut Context, rt: &tokio::runtime::Runtime) -> anyhow::Result<()> {
     let r = rt.block_on(epic::sync_library(&mut ctx.db, &ctx.secrets))?;
-    print!("{} Epic games and apps in your library", r.listed);
+    print!("{} Epic entries in your library ({} of them Unreal Engine content or Fab assets, hidden unless shown)", r.listed, r.unreal);
     if r.catalog_failed > 0 {
         print!(" ({} without details yet; tried again next sync)", r.catalog_failed);
     }
@@ -87,5 +87,19 @@ pub fn logout(ctx: &Context) -> anyhow::Result<()> {
         ctx.db.upsert_account(&hearth_core::db::AccountRow { state: AuthState::SignedOut, ..a })?;
     }
     println!("Signed out of Epic Games.");
+    Ok(())
+}
+
+/// Epic's catalog entry for one cached app name, as JSON (no tokens).
+pub fn catalog(ctx: &Context, app_name: &str) -> anyhow::Result<()> {
+    let row = ctx.db.epic_rows()?.into_iter().find(|r| r.app_name == app_name).ok_or_else(|| anyhow::anyhow!("{app_name} is not in the Epic cache"))?;
+    let rt = tokio::runtime::Runtime::new()?;
+    let client = epic::client()?;
+    let (loc, country) = epic::locale();
+    let v = rt.block_on(async {
+        let s = epic::session(&ctx.secrets, &client).await?;
+        client.catalog_item(&s, &row.namespace, &row.catalog_item_id, &country, &loc).await
+    })?;
+    println!("{}", serde_json::to_string_pretty(&v)?);
     Ok(())
 }

@@ -3,7 +3,9 @@
 //! Endpoints and filters follow Legendary (`api/egs.py`
 //! `get_library_items`, `get_game_assets`, `get_game_info`; `core.py`
 //! `get_game_and_dlc_list`, `get_non_asset_library_items`):
-//! - Unreal Engine marketplace items (`namespace == "ue"`) are skipped;
+//! - Unreal Engine content is kept (Legendary skips `namespace == "ue"`)
+//!   but flagged ([`is_unreal`]): the user wants it tagged and hidden by
+//!   default, not removed (2026-12-12);
 //! - items without an `appName`, the broken app name `"1"`, and
 //!   `sandboxType == "PRIVATE"` items are skipped;
 //! - catalog items with `mainGameItem` are DLC, and items in the `mods`
@@ -63,6 +65,10 @@ pub struct EpicGame {
     pub can_run_offline: bool,
     pub art: Art,
     pub developer: Option<String>,
+    /// Unreal Engine content (plugin, Blueprint, sample project, engine).
+    pub unreal: bool,
+    /// Catalog category paths, as Epic sends them.
+    pub categories: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -126,7 +132,6 @@ pub fn owned_items(items: &[LibraryItem]) -> Vec<LibraryItem> {
     let mut seen = std::collections::HashSet::new();
     items
         .iter()
-        .filter(|i| i.namespace != "ue")
         .filter(|i| i.sandbox_type.as_deref() != Some("PRIVATE"))
         .filter(|i| i.app_name.as_deref().is_some_and(|a| !a.is_empty() && a != "1"))
         .filter(|i| seen.insert(i.app_name.clone()))
@@ -134,16 +139,50 @@ pub fn owned_items(items: &[LibraryItem]) -> Vec<LibraryItem> {
         .collect()
 }
 
+/// Epic's marker for Unreal Engine content: a category under
+/// `asset-format/game-engine/unreal-engine`, a release made for an engine
+/// version (`compatibleApps: ["UE_5.4"]`), the engine namespace `ue`, or
+/// Epic's `engines` category (Unreal-based editors: "UT Editor" has
+/// `engines/ue4`, "ARK ModKit (UE4)" has `engines`).
+/// Seen live 2026-12-12 on plugins and sample projects (namespace
+/// `89efe5924d3d467c839449ab6ab52e7f`).
+pub fn is_unreal(namespace: &str, catalog: &Value) -> bool {
+    let paths: Vec<&str> =
+        catalog.get("categories").and_then(Value::as_array).map(|a| a.iter().filter_map(|c| c.get("path").and_then(Value::as_str)).collect()).unwrap_or_default();
+    let category = unreal_category(&paths);
+    let for_engine = catalog.get("releaseInfo").and_then(Value::as_array).is_some_and(|r| {
+        r.iter()
+            .filter_map(|x| x.get("compatibleApps").and_then(Value::as_array))
+            .flatten()
+            .filter_map(Value::as_str)
+            .any(|a| a.starts_with("UE_"))
+    });
+    namespace == "ue" || category || for_engine
+}
+
+/// The category part of [`is_unreal`] (also used on cached categories).
+pub fn unreal_category<S: AsRef<str>>(paths: &[S]) -> bool {
+    paths.iter().map(AsRef::as_ref).any(|p| p.starts_with("asset-format/game-engine/unreal-engine") || p == "engines" || p.starts_with("engines/"))
+}
+
+/// A Fab asset: every Fab item seen live (2026-12-12) has `asset-format`
+/// and `type/format-item` categories (Unity packs, FBX models, "additional
+/// files"; titles end in "Format Audience"); games never do.
+pub fn is_engine_asset(categories: &[String]) -> bool {
+    categories.iter().any(|c| c == "asset-format" || c.starts_with("asset-format/") || c == "type/format-item")
+}
+
 /// Reads one catalog item (the value under its id in the bulk answer).
 pub fn game_from_catalog(item: &LibraryItem, catalog: &Value, asset: Option<&Asset>) -> EpicGame {
     let attr = |k: &str| catalog.pointer(&format!("/customAttributes/{k}/value")).and_then(Value::as_str).map(str::to_ascii_lowercase);
     let categories: Vec<&str> =
         catalog.get("categories").and_then(Value::as_array).map(|a| a.iter().filter_map(|c| c.get("path").and_then(Value::as_str)).collect()).unwrap_or_default();
+    let unreal = is_unreal(&item.namespace, catalog);
     let kind = if catalog.get("mainGameItem").is_some_and(|v| !v.is_null()) {
         Kind::Dlc
     } else if categories.contains(&"mods") {
         Kind::Mod
-    } else if categories.contains(&"applications") && !categories.contains(&"games") {
+    } else if unreal || (categories.contains(&"applications") && !categories.contains(&"games")) {
         Kind::App
     } else {
         Kind::Game
@@ -160,7 +199,44 @@ pub fn game_from_catalog(item: &LibraryItem, catalog: &Value, asset: Option<&Ass
         can_run_offline: attr("CanRunOffline").as_deref() != Some("false"),
         art: art(catalog),
         developer: catalog.get("developer").and_then(Value::as_str).map(str::to_owned),
+        unreal,
+        categories: categories.iter().map(|c| (*c).to_owned()).collect(),
     }
+}
+
+/// Epic lists one app name per engine version of the same item ("Action
+/// RPG" 4.20 … 4.27); Hearth shows one entry per catalog item. Picks the
+/// entry to keep: one with a Windows build, then the newest-looking name
+/// (numbers compared as numbers), so the choice is stable between syncs.
+pub fn pick_entry<'a>(names: &[(&'a str, bool)]) -> Option<&'a str> {
+    names.iter().max_by(|a, b| a.1.cmp(&b.1).then_with(|| natural(a.0, b.0))).map(|x| x.0)
+}
+
+fn natural(a: &str, b: &str) -> std::cmp::Ordering {
+    let parts = |s: &str| -> Vec<(String, u64)> {
+        let mut out = Vec::new();
+        let mut cur = String::new();
+        let mut digits = false;
+        for ch in s.chars() {
+            if ch.is_ascii_digit() != digits && !cur.is_empty() {
+                out.push(std::mem::take(&mut cur));
+            }
+            digits = ch.is_ascii_digit();
+            cur.push(ch);
+        }
+        if !cur.is_empty() {
+            out.push(cur);
+        }
+        out.into_iter().map(|p| { let n = p.parse().unwrap_or(0); (p, n) }).collect()
+    };
+    let (pa, pb) = (parts(a), parts(b));
+    for (x, y) in pa.iter().zip(pb.iter()) {
+        let o = if x.0.chars().all(|c| c.is_ascii_digit()) && y.0.chars().all(|c| c.is_ascii_digit()) { x.1.cmp(&y.1) } else { x.0.cmp(&y.0) };
+        if o != std::cmp::Ordering::Equal {
+            return o;
+        }
+    }
+    pa.len().cmp(&pb.len())
 }
 
 /// Picks box art by Epic's image type names, falling back to the shape.
@@ -264,7 +340,7 @@ mod tests {
         .unwrap();
         assert_eq!(page.meta.next_cursor.as_deref(), Some("abc"));
         let owned = owned_items(&page.records);
-        assert_eq!(owned.iter().map(|i| i.app_name.as_deref().unwrap()).collect::<Vec<_>>(), ["Fortnite"]);
+        assert_eq!(owned.iter().map(|i| i.app_name.as_deref().unwrap()).collect::<Vec<_>>(), ["Fortnite", "UnrealThing"]);
         let last: Page = serde_json::from_value(json!({"records": [], "responseMetadata": {}})).unwrap();
         assert!(last.meta.next_cursor.is_none());
     }
@@ -306,6 +382,35 @@ mod tests {
         assert_eq!(bare.title, "Bare");
         assert!(bare.can_run_offline && !bare.requires_ot);
         assert_eq!(bare.art, Art::default());
+    }
+
+    #[test]
+    fn unreal_content_is_recognised_and_listed_once() {
+        // Shapes seen live (Blockout Tools Plugin, Action RPG).
+        let plugin = json!({"title": "Blockout Tools Plugin", "categories": [{"path": "plugins/engine"}, {"path": "plugins"}, {"path": "asset-format/game-engine"}, {"path": "asset-format/game-engine/unreal-engine"}],
+            "releaseInfo": [{"appId": "BlockoutToolsPlugin_4.22", "compatibleApps": ["UE_4.22"]}]});
+        let g = game_from_catalog(&item("BlockoutToolsPlugin_4.22", "89efe5924d3d467c839449ab6ab52e7f"), &plugin, None);
+        assert!(g.unreal);
+        assert_eq!(g.kind, Kind::App);
+        let only_release = json!({"title": "Sample", "categories": [{"path": "projects"}], "releaseInfo": [{"compatibleApps": ["UE_5.1"]}]});
+        assert!(is_unreal("x", &only_release));
+        assert!(is_unreal("ue", &json!({})));
+        assert!(is_unreal("ut", &json!({"categories": [{"path": "engines"}, {"path": "engines/ue4"}, {"path": "applications"}]})));
+        let unity = json!({"title": "FARM ANIMALS PACK Format Audience", "categories": [{"path": "asset-format/game-engine/unity"}, {"path": "asset-format/game-engine"}]});
+        assert!(!is_unreal("89efe5924d3d467c839449ab6ab52e7f", &unity));
+        assert!(is_engine_asset(&game_from_catalog(&item("Farm", "n"), &unity, None).categories));
+        assert!(!is_engine_asset(&["games".to_owned(), "applications".to_owned()]));
+        assert!(is_engine_asset(&["asset-format/3d-exchange/fbx".to_owned()]));
+        assert!(is_engine_asset(&["type/format-item".to_owned()]));
+        let game = json!({"title": "A game", "categories": [{"path": "games"}], "releaseInfo": [{"appId": "Game", "compatibleApps": []}]});
+        assert!(!is_unreal("ns", &game));
+        assert_eq!(game_from_catalog(&item("Game", "ns"), &game, None).kind, Kind::Game);
+
+        let names = [("ActionRPG_4.20", false), ("ActionRPG_4.27", false), ("ActionRPG_4.9", false)];
+        assert_eq!(pick_entry(&names), Some("ActionRPG_4.27"));
+        assert_eq!(pick_entry(&[("Blockout_5.10", false), ("Blockout_5.9", false)]), Some("Blockout_5.10"));
+        assert_eq!(pick_entry(&[("GameZ", false), ("GameA", true)]), Some("GameA"));
+        assert_eq!(pick_entry(&[]), None);
     }
 
     #[test]

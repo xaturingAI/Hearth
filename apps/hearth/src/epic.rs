@@ -14,7 +14,7 @@ use hearth_epic::library::{self, Art, Kind};
 use hearth_epic::{Client, EpicError, Session};
 use hearth_secrets::SecretStore;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 pub const SECRET: &str = "epic:session";
@@ -131,6 +131,8 @@ pub struct SyncResult {
     pub listed: usize,
     /// Catalog lookups that failed (tried again next sync).
     pub catalog_failed: usize,
+    /// Of the listed, Unreal Engine content (tagged, hidden by default).
+    pub unreal: usize,
 }
 
 /// Owned Epic games into the library, with art URLs. Catalog details are
@@ -143,11 +145,19 @@ pub async fn sync_library(db: &mut Database, secrets: &Arc<dyn SecretStore>) -> 
     let owned = library::owned_items(&items);
     let cached: HashMap<String, EpicRow> = db.epic_rows().map_err(db_err)?.into_iter().map(|r| (r.app_name.clone(), r)).collect();
     let now = hearth_epic::now();
-    let stale: Vec<library::LibraryItem> = owned
-        .iter()
-        .filter(|i| {
-            let app = i.app_name.as_deref().unwrap_or("");
-            cached.get(app).is_none_or(|r| r.catalog_item_id != i.catalog_item_id || now - r.catalog_fetched_at > CATALOG_DAYS * 86400)
+    // Owned app names per catalog item: Epic lists one app name per engine
+    // version of the same item, the catalog is asked once per item.
+    let mut groups: BTreeMap<(String, String), Vec<library::LibraryItem>> = BTreeMap::new();
+    for i in &owned {
+        groups.entry((i.namespace.clone(), i.catalog_item_id.clone())).or_default().push(i.clone());
+    }
+    let stale: Vec<Vec<library::LibraryItem>> = groups
+        .values()
+        .filter(|g| {
+            g.iter().any(|i| {
+                let app = i.app_name.as_deref().unwrap_or("");
+                cached.get(app).is_none_or(|r| r.catalog_item_id != i.catalog_item_id || now - r.catalog_fetched_at > CATALOG_DAYS * 86400)
+            })
         })
         .cloned()
         .collect();
@@ -159,38 +169,44 @@ pub async fn sync_library(db: &mut Database, secrets: &Arc<dyn SecretStore>) -> 
         use iced::futures::StreamExt;
         let jobs: Vec<_> = stale
             .into_iter()
-            .map(|i| {
+            .map(|group| {
                 let (client, s, loc, country) = (client.clone(), s.clone(), loc.clone(), country.clone());
                 async move {
-                    let r = client.catalog_item(&s, &i.namespace, &i.catalog_item_id, &country, &loc).await;
-                    (i, r)
+                    let first = &group[0];
+                    let r = client.catalog_item(&s, &first.namespace, &first.catalog_item_id, &country, &loc).await;
+                    (group, r)
                 }
             })
             .collect();
         let fetched: Vec<_> = iced::futures::stream::iter(jobs).buffer_unordered(PARALLEL).collect().await;
-        for (i, r) in fetched {
-            let app = i.app_name.clone().unwrap_or_default();
+        for (group, r) in fetched {
             match r {
                 Ok(cat) => {
-                    let g = library::game_from_catalog(&i, cat.as_ref().unwrap_or(&serde_json::Value::Null), assets.get(&app));
-                    fresh.push(EpicRow {
-                        app_name: g.app_name,
-                        namespace: g.namespace,
-                        catalog_item_id: g.catalog_item_id,
-                        title: g.title,
-                        kind: g.kind.as_str().into(),
-                        windows_build: g.windows_build,
-                        requires_ot: g.requires_ot,
-                        can_run_offline: g.can_run_offline,
-                        art: serde_json::to_string(&g.art).ok(),
-                        developer: g.developer,
-                        catalog_fetched_at: now,
-                    });
+                    let cat = cat.unwrap_or(serde_json::Value::Null);
+                    for i in &group {
+                        let app = i.app_name.clone().unwrap_or_default();
+                        let g = library::game_from_catalog(i, &cat, assets.get(&app));
+                        fresh.push(EpicRow {
+                            app_name: g.app_name,
+                            namespace: g.namespace,
+                            catalog_item_id: g.catalog_item_id,
+                            title: g.title,
+                            kind: g.kind.as_str().into(),
+                            windows_build: g.windows_build,
+                            requires_ot: g.requires_ot,
+                            can_run_offline: g.can_run_offline,
+                            art: serde_json::to_string(&g.art).ok(),
+                            developer: g.developer,
+                            catalog_fetched_at: now,
+                            categories: serde_json::to_string(&g.categories).ok(),
+                            unreal: g.unreal,
+                        });
+                    }
                 }
                 Err(e) if e.is_signed_out() => return Err(e),
                 Err(e) => {
                     result.catalog_failed += 1;
-                    tracing::debug!(app, "Epic catalog: {e}");
+                    tracing::debug!(catalog = %group[0].catalog_item_id, "Epic catalog: {e}");
                 }
             }
         }
@@ -207,22 +223,46 @@ pub async fn sync_library(db: &mut Database, secrets: &Arc<dyn SecretStore>) -> 
     db.set_epic_builds(&builds).map_err(db_err)?;
 
     let rows: HashMap<String, EpicRow> = db.epic_rows().map_err(db_err)?.into_iter().map(|r| (r.app_name.clone(), r)).collect();
-    let listed: Vec<&EpicRow> = owned.iter().filter_map(|i| rows.get(i.app_name.as_deref()?)).filter(|r| Kind::parse(&r.kind).listed()).collect();
-    let games: Vec<StoreGame> = listed
-        .iter()
-        .map(|r| StoreGame {
-            provider_game_id: r.app_name.clone(),
-            title: r.title.clone(),
-            sort_title: None,
-            category: if r.kind == "app" { Category::App } else { Category::Game },
-            playtime_minutes: None,
-            last_played: None,
-        })
-        .collect();
+    let listed = entries(&groups, &rows);
+    let games: Vec<StoreGame> = listed.iter().map(|r| store_game(r)).collect();
+    result.unreal = games.iter().filter(|g| g.tag.is_some()).count();
     db.sync_owned(ProviderId::Epic, &games).map_err(db_err)?;
     db.set_store_art(ProviderId::Epic, &art_slots(&listed)).map_err(db_err)?;
     result.listed = games.len();
     Ok(result)
+}
+
+/// One cached row per catalog item (see [`library::pick_entry`]), games
+/// and apps only (DLC and mods belong to their game).
+fn entries<'a>(groups: &BTreeMap<(String, String), Vec<library::LibraryItem>>, rows: &'a HashMap<String, EpicRow>) -> Vec<&'a EpicRow> {
+    groups
+        .values()
+        .filter_map(|g| {
+            let names: Vec<(&str, bool)> = g
+                .iter()
+                .filter_map(|i| rows.get(i.app_name.as_deref()?))
+                .map(|r| (r.app_name.as_str(), r.windows_build.is_some()))
+                .collect();
+            rows.get(library::pick_entry(&names)?)
+        })
+        .filter(|r| Kind::parse(&r.kind).listed())
+        .collect()
+}
+
+/// The library row for a cached Epic item: Unreal Engine content is a tool
+/// with the Unreal Engine tag (hidden unless shown), other software an app.
+fn store_game(r: &EpicRow) -> StoreGame {
+    let categories: Vec<String> = r.categories.as_deref().and_then(|c| serde_json::from_str(c).ok()).unwrap_or_default();
+    let (category, tag) = if r.unreal || library::unreal_category(&categories) {
+        (Category::Tool, Some(hearth_core::library::TAG_UNREAL.to_owned()))
+    } else if library::is_engine_asset(&categories) {
+        (Category::Tool, Some(hearth_core::library::TAG_FAB.to_owned()))
+    } else if r.kind == "app" {
+        (Category::App, None)
+    } else {
+        (Category::Game, None)
+    };
+    StoreGame { provider_game_id: r.app_name.clone(), title: r.title.clone(), sort_title: None, category, playtime_minutes: None, last_played: None, tag }
 }
 
 /// Epic box art in Hearth's slots: tall = grid capsule, wide = page
@@ -271,8 +311,18 @@ mod tests {
             art: serde_json::to_string(&art).ok(),
             developer: None,
             catalog_fetched_at: 0,
+            categories: None,
+            unreal: false,
         };
         let slots = art_slots(&[&row]);
+        assert_eq!(store_game(&row).category, Category::Game);
+        let ue = EpicRow { unreal: true, kind: "app".into(), ..row.clone() };
+        let g = store_game(&ue);
+        assert_eq!((g.category, g.tag.as_deref()), (Category::Tool, Some(hearth_core::library::TAG_UNREAL)));
+        let fab = EpicRow { categories: Some(r#"["asset-format/game-engine/unity","asset-format/game-engine"]"#.into()), ..row.clone() };
+        assert_eq!(store_game(&fab).tag.as_deref(), Some(hearth_core::library::TAG_FAB));
+        let app = EpicRow { kind: "app".into(), ..row.clone() };
+        assert_eq!(store_game(&app).category, Category::App);
         assert_eq!(slots.len(), 4);
         assert!(slots.contains(&("Sugar".into(), ArtSlot::Capsule, "https://t".into())));
         assert!(slots.contains(&("Sugar".into(), ArtSlot::Header, "https://w".into())));

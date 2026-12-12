@@ -689,6 +689,7 @@ mod tests {
             install: Some(hearth_core::library::InstallInfo { path: path.into(), size_bytes: None, offline: false }),
             target: None,
             art: Default::default(),
+            tag: None,
         }
     }
 

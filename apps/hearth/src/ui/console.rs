@@ -221,9 +221,11 @@ impl Console {
 }
 
 /// The tile row: recently played first, then favorites, then installed,
-/// then the rest by title. Games and local entries only (no tools).
+/// then the rest by title. Games and local entries only (no tools); a game
+/// owned on two stores shows once (console mode has no store filter).
 pub fn tile_order(games: &[GameRow]) -> Vec<&GameRow> {
-    let mut v: Vec<&GameRow> = games.iter().filter(|g| g.category == Category::Game || g.provider == ProviderId::Local).collect();
+    let mut v: Vec<&GameRow> =
+        hearth_core::library::one_per_title(games.iter().filter(|g| g.category == Category::Game || g.provider == ProviderId::Local).collect());
     // The database returns title order; the sort is stable.
     v.sort_by_key(|g| (std::cmp::Reverse(g.last_played.unwrap_or(0)), !g.favorite, !g.installed_here()));
     v.truncate(ROW_TILES);
@@ -233,11 +235,13 @@ pub fn tile_order(games: &[GameRow]) -> Vec<&GameRow> {
 /// The library grid: every game and local entry (no tools) by title,
 /// or only those installed here.
 pub fn library_order(games: &[GameRow], filter: LibFilter) -> Vec<&GameRow> {
-    games
-        .iter()
-        .filter(|g| g.category == Category::Game || g.provider == ProviderId::Local)
-        .filter(|g| filter == LibFilter::All || g.installed_here())
-        .collect()
+    hearth_core::library::one_per_title(
+        games
+            .iter()
+            .filter(|g| g.category == Category::Game || g.provider == ProviderId::Local)
+            .filter(|g| filter == LibFilter::All || g.installed_here())
+            .collect(),
+    )
 }
 
 /// Moves focus in a grid of `cols` columns; stops at the edges.
@@ -1324,6 +1328,7 @@ mod tests {
             install: installed.then(|| InstallInfo { path: "/x".into(), size_bytes: None, offline: false }),
             target: None,
             art: ArtPaths::default(),
+            tag: None,
         }
     }
 

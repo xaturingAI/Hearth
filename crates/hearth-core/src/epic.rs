@@ -20,6 +20,10 @@ pub struct EpicRow {
     pub art: Option<String>,
     pub developer: Option<String>,
     pub catalog_fetched_at: i64,
+    /// JSON list of catalog category paths.
+    pub categories: Option<String>,
+    /// Unreal Engine content.
+    pub unreal: bool,
 }
 
 impl Database {
@@ -27,7 +31,8 @@ impl Database {
     pub fn epic_rows(&self) -> Result<Vec<EpicRow>, DbError> {
         let mut st = self.connection().prepare(
             "SELECT app_name, namespace, catalog_item_id, title, kind, windows_build, requires_ot,
-                    can_run_offline, art, developer, catalog_fetched_at FROM epic_games ORDER BY app_name",
+                    can_run_offline, art, developer, catalog_fetched_at, categories, unreal
+             FROM epic_games ORDER BY app_name",
         )?;
         let rows = st.query_map([], |r| {
             Ok(EpicRow {
@@ -42,6 +47,8 @@ impl Database {
                 art: r.get(8)?,
                 developer: r.get(9)?,
                 catalog_fetched_at: r.get(10)?,
+                categories: r.get(11)?,
+                unreal: r.get(12)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -53,14 +60,16 @@ impl Database {
         for e in rows {
             tx.execute(
                 "INSERT INTO epic_games (app_name, namespace, catalog_item_id, title, kind, windows_build,
-                                         requires_ot, can_run_offline, art, developer, catalog_fetched_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+                                         requires_ot, can_run_offline, art, developer, catalog_fetched_at,
+                                         categories, unreal)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
                  ON CONFLICT (app_name) DO UPDATE SET
                      namespace = excluded.namespace, catalog_item_id = excluded.catalog_item_id,
                      title = excluded.title, kind = excluded.kind, windows_build = excluded.windows_build,
                      requires_ot = excluded.requires_ot, can_run_offline = excluded.can_run_offline,
                      art = excluded.art, developer = excluded.developer,
-                     catalog_fetched_at = excluded.catalog_fetched_at",
+                     catalog_fetched_at = excluded.catalog_fetched_at,
+                     categories = excluded.categories, unreal = excluded.unreal",
                 params![
                     e.app_name,
                     e.namespace,
@@ -72,7 +81,9 @@ impl Database {
                     e.can_run_offline,
                     e.art,
                     e.developer,
-                    e.catalog_fetched_at
+                    e.catalog_fetched_at,
+                    e.categories,
+                    e.unreal
                 ],
             )?;
         }
@@ -108,6 +119,8 @@ mod tests {
             art: None,
             developer: None,
             catalog_fetched_at: 5,
+            categories: None,
+            unreal: false,
         }
     }
 
