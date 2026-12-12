@@ -1,9 +1,9 @@
 # made by 100x verify mutate
 # command: cargo test -q -p hearth-steamclient --lib refresh_adds_and_drops_links
-# defect: crates/hearth-steamclient/src/home.rs:58 edit: gone entries keep links
+# defect: crates/hearth-steamclient/src/home.rs:88 edit: gone entries keep links
 # exit: 101
-# digest: 8459353cf98b202d
-FAIL  sh-stays-current. a planted defect made the check fail at crates/hearth-steamclient/src/home.rs:58: edit: gone entries keep links (exit 101)
+# digest: 4703bf725d151c16
+FAIL  sh-stays-current. a planted defect made the check fail at crates/hearth-steamclient/src/home.rs:88: edit: gone entries keep links (exit 101)
 running 1 test
 home::tests::refresh_adds_and_drops_links --- FAILED
 
@@ -11,7 +11,7 @@ failures:
 
 ---- home::tests::refresh_adds_and_drops_links stdout ----
 
-thread 'home::tests::refresh_adds_and_drops_links' (189257) panicked at crates/hearth-steamclient/src/home.rs:172:9:
+thread 'home::tests::refresh_adds_and_drops_links' (203958) panicked at crates/hearth-steamclient/src/home.rs:265:9:
 assertion failed: dir.join(".bashrc").symlink_metadata().is_err()
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -19,6 +19,6 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     home::tests::refresh_adds_and_drops_links
 
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 6 filtered out; finished in 0.00s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
 
 error: test failed, to rerun pass `-p hearth-steamclient --lib`

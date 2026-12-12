@@ -1,32 +1,38 @@
 [
  {
   "file": "crates/hearth-steamclient/src/lib.rs",
-  "find": "unsafe { *return_code = IFACE_FAILED };",
-  "replace": "unsafe { *return_code = 0 };",
+  "find": "        unsafe { *return_code = IFACE_FAILED };",
+  "replace": "        unsafe { *return_code = 0 };",
   "why": "return code reports success"
  },
  {
   "file": "crates/hearth-steamclient/src/lib.rs",
-  "find": "unsafe { record_c(\"CreateInterface\", version) };",
-  "replace": "let _ = version;",
-  "why": "CreateInterface no longer logged"
+  "find": "        unsafe { record_c(\"CreateInterface\", version) };",
+  "replace": "        let _ = version;",
+  "why": "CreateInterface not logged"
  },
  {
   "file": "crates/hearth-steamclient/src/lib.rs",
-  "find": "unsafe { *failed = true };",
-  "replace": "unsafe { *failed = false };",
+  "find": "        unsafe { *failed = 1 };",
+  "replace": "        unsafe { *failed = 0 };",
   "why": "API call result not marked failed"
  },
  {
   "file": "crates/hearth-steamclient/src/lib.rs",
-  "find": "Err(_) => bytes.iter().map(|&b| if b.is_ascii() { (b as char).to_string() } else { format!(\"\\\\x{b:02x}\") }).collect(),",
-  "replace": "Err(_) => String::from_utf8_lossy(bytes).into_owned(),",
-  "why": "non-UTF-8 bytes lost"
+  "find": "        if !seen.get_or_insert_with(HashSet::new).insert(line.clone()) {\n            return;\n        }",
+  "replace": "        seen.get_or_insert_with(HashSet::new).insert(line.clone());",
+  "why": "repeats logged again"
  },
  {
   "file": "crates/hearth-steamclient/src/lib.rs",
-  "find": "    if p.is_null() {\n        return None;\n    }\n",
-  "replace": "    if p.is_null() {\n        return Some(String::new());\n    }\n",
+  "find": "    if p.is_null() {\n        return None;\n    }",
+  "replace": "    if p.is_null() {\n        return Some(String::new());\n    }",
   "why": "null read as empty"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/lib.rs",
+  "find": "        unsafe { record_c(\"Steam_NotifyMissingInterface\", version) };",
+  "replace": "        let _ = version;",
+  "why": "missing-interface notice not logged"
  }
 ]

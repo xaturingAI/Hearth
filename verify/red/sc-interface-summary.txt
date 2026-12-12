@@ -1,9 +1,9 @@
 # made by 100x verify mutate
 # command: cargo test -q -p hearth-steamclient --lib interface_summary
-# defect: crates/hearth-steamclient/src/lib.rs:125 edit: duplicates kept
+# defect: crates/hearth-steamclient/src/lib.rs:166 edit: duplicates kept
 # exit: 101
-# digest: fbc6425348138d43
-FAIL  sc-interface-summary. a planted defect made the check fail at crates/hearth-steamclient/src/lib.rs:125: edit: duplicates kept (exit 101)
+# digest: 53060416f90ef3b1
+FAIL  sc-interface-summary. a planted defect made the check fail at crates/hearth-steamclient/src/lib.rs:166: edit: duplicates kept (exit 101)
 running 1 test
 tests::interface_summary --- FAILED
 
@@ -11,7 +11,7 @@ failures:
 
 ---- tests::interface_summary stdout ----
 
-thread 'tests::interface_summary' (186428) panicked at crates/hearth-steamclient/src/lib.rs:330:9:
+thread 'tests::interface_summary' (201213) panicked at crates/hearth-steamclient/src/lib.rs:464:9:
 assertion `left == right` failed
   left: ["SteamClient020", "SteamUser021", "SteamClient020", "SteamUtils010"]
  right: ["SteamClient020", "SteamUser021", "SteamUtils010"]
@@ -21,6 +21,6 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::interface_summary
 
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
 
 error: test failed, to rerun pass `-p hearth-steamclient --lib`

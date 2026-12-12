@@ -341,12 +341,20 @@ pub fn steamclient_library() -> PathBuf {
     })
 }
 
+/// The game home for Hearth's Steam client: outside the real home (it
+/// mirrors the real home with links, so inside it would loop), in
+/// `$XDG_RUNTIME_DIR` (per user, cleared at logout; rebuilt every launch).
+pub fn steamclient_home() -> anyhow::Result<PathBuf> {
+    let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_dir()).ok_or_else(|| anyhow::anyhow!("XDG_RUNTIME_DIR is not set; Hearth's Steam client needs it for the game's home"))?;
+    Ok(run.join("hearth-steamclient-home"))
+}
+
 /// Milestone 1 of `docs/steam-client-plan.md` (test launches only): a
 /// Steam game started without the Steam client, through Proton's Steam
 /// path (no `UMU_ID`), with a `HOME` whose `.steam/sdk64/steamclient.so`
 /// is Hearth's library. Valve's ownership check still runs first (`run`).
 /// Calls are logged to `<state>/hearth/steamclient/<appid>.log`.
-pub fn hearth_client_plan(db: &mut Database, paths: &Paths, config: &Config, game: &GameRow) -> anyhow::Result<Plan> {
+pub fn hearth_client_plan(db: &mut Database, _paths: &Paths, config: &Config, game: &GameRow) -> anyhow::Result<Plan> {
     if game.provider != ProviderId::Steam {
         anyhow::bail!("{} is not a Steam game", game.title);
     }
@@ -356,9 +364,18 @@ pub fn hearth_client_plan(db: &mut Database, paths: &Paths, config: &Config, gam
     let cfg = db.launch_config(game.id)?;
     let mut plan = direct_spec(db, config, appid, &install.path, &cfg).map_err(anyhow::Error::msg)?;
     let Plan::Process { spec, .. } = &mut plan else { unreachable!("direct_spec makes a process plan") };
+    // It must be Proton's Steam path (Proton's script, not a UMU wrapper).
+    let proton_script = Path::new(hearth_runners::PROTON_CACHYOS_DIR).join("proton");
+    if !spec.args.first().is_some_and(|a| Path::new(a) == proton_script) {
+        anyhow::bail!("Hearth's Steam client needs proton-cachyos's Steam path; this launch runs {:?}", spec.args.first());
+    }
     let real = PathBuf::from(std::env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("HOME is not set"))?);
-    let home = paths.data_dir.join("steamclient").join("home");
-    hearth_steamclient::home::build(&real, &steamclient_library(), &home)?;
+    let home = steamclient_home()?;
+    let built = hearth_steamclient::home::build(&real, &steamclient_library(), &home)?;
+    for p in &built.skipped {
+        tracing::warn!("game home: {} was replaced by a program; left as it is", p.display());
+    }
+
     let log = log_file(game.id).with_file_name(format!("steamclient-{appid}.log"));
     let _ = std::fs::remove_file(&log);
     spec.env.retain(|(k, _)| k != "UMU_ID" && k != "HOME" && k != "HEARTH_STEAMCLIENT_LOG");

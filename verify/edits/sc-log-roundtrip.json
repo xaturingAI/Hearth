@@ -25,14 +25,20 @@
  },
  {
   "file": "crates/hearth-steamclient/src/lib.rs",
-  "find": "        if c != '\\\\' {\n            out.push(c);",
-  "replace": "        if c != '/' {\n            out.push(c);",
-  "why": "escape char wrong"
+  "find": "c if c.is_control() || c == '\\u{2028}' || c == '\\u{2029}' => o.push_str",
+  "replace": "c if c == '\\u{2028}' || c == '\\u{2029}' => o.push_str",
+  "why": "control chars raw"
  },
  {
   "file": "crates/hearth-steamclient/src/lib.rs",
-  "find": "            _ => return None,\n        }\n    }\n    Some((f.to_owned(), Some(out)))",
-  "replace": "            other => out.push(other),\n        }\n    }\n    Some((f.to_owned(), Some(out)))",
-  "why": "bad escapes accepted"
+  "find": "            if c.is_control() {\n                return None;\n            }\n",
+  "replace": "",
+  "why": "raw control chars accepted"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/lib.rs",
+  "find": "                if it.next()? != ';' {\n                    return None;\n                }\n",
+  "replace": "",
+  "why": "unterminated \\u accepted"
  }
 ]

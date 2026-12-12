@@ -1,20 +1,20 @@
 [
  {
   "file": "crates/hearth-steamclient/src/home.rs",
-  "find": "            std::fs::remove_file(&p)?;\n        }\n    }\n    Ok(",
-  "replace": "            let _ = p;\n        }\n    }\n    Ok(",
+  "find": "            std::fs::remove_file(&p)?;\n        }\n    }\n    skipped.sort();",
+  "replace": "            let _ = p;\n        }\n    }\n    skipped.sort();",
   "why": "gone entries keep links"
  },
  {
   "file": "crates/hearth-steamclient/src/home.rs",
-  "find": "        if let Ok(t) = std::fs::read_link(&p)\n            && t.starts_with(&real)\n        {",
-  "replace": "        {",
-  "why": "user files deleted"
+  "find": "        if std::fs::read_link(&p).is_ok_and(|t| t == real.join(&name)) {",
+  "replace": "        if std::fs::read_link(&p).is_ok_and(|t| t.starts_with(&real)) {",
+  "why": "other links removed"
  },
  {
   "file": "crates/hearth-steamclient/src/home.rs",
-  "find": "            if std::fs::read_link(link)? == target {\n                return Ok(());\n            }",
-  "replace": "            return Ok(());",
+  "find": "            if std::fs::read_link(link)? == target {\n                return Ok(true);\n            }\n            std::fs::remove_file(link)?;",
+  "replace": "            return Ok(true);",
   "why": "stale link kept"
  }
 ]

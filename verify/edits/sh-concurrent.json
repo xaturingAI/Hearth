@@ -1,0 +1,8 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/home.rs",
+  "find": "        Err(e) if e.kind() == io::ErrorKind::AlreadyExists && std::fs::read_link(link).is_ok_and(|t| t == target) => Ok(true),\n",
+  "replace": "",
+  "why": "racing builds fail"
+ }
+]

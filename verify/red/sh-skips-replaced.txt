@@ -1,0 +1,24 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --lib replaced_entries_are_skipped_not_fatal
+# defect: crates/hearth-steamclient/src/home.rs:132 edit: replaced entry is fatal
+# exit: 101
+# digest: f00092ff51395a1d
+FAIL  sh-skips-replaced. a planted defect made the check fail at crates/hearth-steamclient/src/home.rs:132: edit: replaced entry is fatal (exit 101)
+running 1 test
+home::tests::replaced_entries_are_skipped_not_fatal --- FAILED
+
+failures:
+
+---- home::tests::replaced_entries_are_skipped_not_fatal stdout ----
+
+thread 'home::tests::replaced_entries_are_skipped_not_fatal' (204731) panicked at crates/hearth-steamclient/src/home.rs:283:42:
+called `Result::unwrap()` on an `Err` value: Custom { kind: AlreadyExists, error: "exists" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    home::tests::replaced_entries_are_skipped_not_fatal
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p hearth-steamclient --lib`

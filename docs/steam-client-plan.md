@@ -1,6 +1,6 @@
 # Hearth's own Steam client (Steamworks games with no Steam process)
 
-Status: **plan, waiting for the user's OK** (2026-12-12). No code yet.
+Status: **M1 built and tested 2026-12-12** (user approved the plan and M1). M2 next.
 
 ## Goal (user's words, 2026-12-12)
 
@@ -115,3 +115,23 @@ the interface list seen (migration then).
   achievements appear on the profile (M3), a cloud save round-trips (M4).
 - A game the account does **not** own is refused (Valve's answer), with no
   way around it in Hearth.
+
+## M1 result (2026-12-12, commit 3b2823b)
+
+- `crates/hearth-steamclient`: FreeBSD-native Rust cdylib exporting the 7
+  functions lsteamclient looks up; every call logged, answered with
+  "nothing", panic-guarded. A FreeBSD .so loads fine through libc6-shim's
+  dlopen (no Linux cross-build needed).
+- Seam chosen: **(b) per-game HOME** (`home.rs`): `~/.local/share/hearth/
+  steamclient/home` with `.steam/sdk64/steamclient.so` → Hearth's library,
+  every other real-home entry linked. Real `~/.steam` untouched.
+- `hearth launch <appid> --steamclient hearth` (hidden, test only):
+  Proton's Steam path (no `UMU_ID`), Valve ownership ticket first.
+- Live, no Steam process: It gets so lonely here, FINAL FANTASY VIII,
+  Audiosurf → each logs `CreateInterface SteamClient017`, exits code 5.
+  The request is the bridge's own (same for every game); per-game needs
+  arrive through ISteamClient017's methods → M2 starts by implementing
+  ISteamClient017 with every method logged.
+- DDLC Plus: Steam app info lists no Windows launch entry (not tested).
+- 100x: 8 properties (`verify/ledger.tsv` sc-*, sh-*), all hold;
+  22 hand-planted defects caught after closing 2 gaps.

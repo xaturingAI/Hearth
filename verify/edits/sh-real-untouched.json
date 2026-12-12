@@ -1,14 +1,20 @@
 [
  {
   "file": "crates/hearth-steamclient/src/home.rs",
-  "find": "    let sdk64 = steam.join(\"sdk64\");",
-  "replace": "    let sdk64 = real.join(\".steam\").join(\"sdk64\");",
-  "why": "writes into the real ~/.steam"
+  "find": "    if resolved.starts_with(&real) || real.starts_with(&resolved) {",
+  "replace": "    if resolved.starts_with(real.join(\".steam\")) {",
+  "why": "only ~/.steam guarded"
  },
  {
   "file": "crates/hearth-steamclient/src/home.rs",
-  "find": "    if dir.starts_with(real.join(\".steam\")) {",
-  "replace": "    if dir.starts_with(real.join(\".nothing\")) {",
-  "why": "inside ~/.steam allowed"
+  "find": "    let resolved = resolve_new(dir)?;",
+  "replace": "    let resolved = dir.to_path_buf();",
+  "why": "links not resolved"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/home.rs",
+  "find": " || real.starts_with(&resolved) {",
+  "replace": " {",
+  "why": "home containing the real home allowed"
  }
 ]

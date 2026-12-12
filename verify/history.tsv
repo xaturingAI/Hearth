@@ -56,3 +56,46 @@ ts	id	event	commit	hash	note	result
 2026-12-12T20:54:39Z	sh-refuses-missing-lib	sync	377507d	774dfcdd2f48a9c2	clippy: dropped a needless borrow in home.rs	holds
 2026-12-12T20:54:39Z	sh-stays-current	run	377507d	774dfcdd2f48a9c2	exit 0, 0.2 s	holds
 2026-12-12T20:54:40Z	sh-stays-current	sync	377507d	774dfcdd2f48a9c2	clippy: dropped a needless borrow in home.rs	holds
+2026-12-12T21:01:34Z	sc-answers-nothing	amend	3b2823b	2d7e94ad78c4731c	was {"property":"Milestone 1 steamclient.so answers nothing: CreateInterface returns null for null, empty, '-', spaced and non-UTF-8 names, sets the return code to IFACE_FAILED when given one, marks API call results failed, and logs each call","covers":"crates/hearth-steamclient/src/lib.rs","command":"cargo test -q -p hearth-steamclient --lib create_interface_answers_nothing_and_logs","level":"sampled"} evidence: judge steam-m1: repeats are now logged once per process; NotifyMissingInterface and ReleaseThreadLocalMemory now exercised	unchecked
+2026-12-12T21:01:35Z	sc-never-unwinds	amend	3b2823b	2d7e94ad78c4731c	was {"property":"No exported steamclient function unwinds: a panic inside guard() becomes the fallback value","covers":"crates/hearth-steamclient/src/lib.rs","command":"cargo test -q -p hearth-steamclient --lib guard_turns_panics_into_fallbacks","level":"sampled"} evidence: judge steam-m1 #5: the old test only covered guard(); now every export is made to panic	unchecked
+2026-12-12T21:01:35Z	sc-log-roundtrip	amend	3b2823b	2d7e94ad78c4731c	was {"property":"Every logged call reads back as exactly the function and argument written (null vs empty vs '-' kept apart), a line never contains a newline, and malformed lines are rejected","covers":"crates/hearth-steamclient/src/lib.rs","command":"cargo test -q -p hearth-steamclient --lib log_lines_round_trip","level":"sampled"} evidence: judge steam-m1 #15: control and separator characters now escaped	unchecked
+2026-12-12T21:01:35Z	sc-lines-whole	add	3b2823b	2d7e94ad78c4731c	Lines written at the same time by many writers never glue or cut: each line is one write	unchecked
+2026-12-12T21:01:35Z	sh-real-untouched	amend	3b2823b	bc7b5cc317f2611c	was {"property":"build() never creates, changes or removes anything in the real home (including ~/.steam), and refuses a game home inside the real ~/.steam","covers":"crates/hearth-steamclient/src/home.rs","command":"cargo test -q -p hearth-steamclient --lib home::","level":"sampled"} evidence: judge steam-m1 #2/#10/#14: the guard was lexical; now paths are resolved and the home must be outside the real home	unchecked
+2026-12-12T21:01:36Z	sh-stays-current	amend	3b2823b	bc7b5cc317f2611c	was {"property":"Rebuilding adds links for new real entries, drops Hearth-made links to entries that are gone, keeps the user's own files, follows a moved library, and is idempotent","covers":"crates/hearth-steamclient/src/home.rs","command":"cargo test -q -p hearth-steamclient --lib refresh_adds_and_drops_links","level":"sampled"} evidence: judge steam-m1 #9: only links Hearth made (exactly real/name) are removed	unchecked
+2026-12-12T21:01:36Z	sh-skips-replaced	add	3b2823b	bc7b5cc317f2611c	An entry a program replaced with a real file is reported in skipped and left as it is (the launch goes on), but a steamclient.so that is not Hearth's link is refused	unchecked
+2026-12-12T21:01:36Z	sh-concurrent	add	3b2823b	bc7b5cc317f2611c	Two builds of the same game home at the same time both succeed	unchecked
+2026-12-12T21:01:46Z	sc-answers-nothing	mutate	3b2823b	2d7e94ad78c4731c	killed 6, survived 0, invalid 0. 6 planted. Report in verify/mutation/sc-answers-nothing.txt	killed 6 of 6
+2026-12-12T21:01:56Z	sc-never-unwinds	mutate	3b2823b	2d7e94ad78c4731c	killed 5, survived 0, invalid 0. 5 planted. Report in verify/mutation/sc-never-unwinds.txt	killed 5 of 5
+2026-12-12T21:02:07Z	sc-log-roundtrip	mutate	3b2823b	2d7e94ad78c4731c	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/sc-log-roundtrip.txt	killed 7 of 7
+2026-12-12T21:02:14Z	sc-lines-whole	mutate	3b2823b	2d7e94ad78c4731c	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/sc-lines-whole.txt	killed 1 of 1
+2026-12-12T21:02:22Z	sc-interface-summary	mutate	3b2823b	2d7e94ad78c4731c	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/sc-interface-summary.txt	killed 2 of 2
+2026-12-12T21:02:31Z	sh-points-at-hearth	mutate	3b2823b	bc7b5cc317f2611c	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/sh-points-at-hearth.txt	killed 3 of 3
+2026-12-12T21:02:41Z	sh-real-untouched	mutate	3b2823b	bc7b5cc317f2611c	killed 3, survived 1, invalid 0. 4 planted. Report in verify/mutation/sh-real-untouched.txt	killed 3 of 4
+2026-12-12T21:02:48Z	sh-refuses-missing-lib	mutate	3b2823b	bc7b5cc317f2611c	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/sh-refuses-missing-lib.txt	killed 1 of 1
+2026-12-12T21:02:57Z	sh-stays-current	mutate	3b2823b	bc7b5cc317f2611c	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/sh-stays-current.txt	killed 3 of 3
+2026-12-12T21:03:05Z	sh-skips-replaced	mutate	3b2823b	bc7b5cc317f2611c	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/sh-skips-replaced.txt	killed 3 of 3
+2026-12-12T21:03:12Z	sh-concurrent	mutate	3b2823b	bc7b5cc317f2611c	killed 0, survived 1, invalid 0. 1 planted. Report in verify/mutation/sh-concurrent.txt	killed 0 of 1
+2026-12-12T21:03:48Z	sh-real-untouched	mutate	3b2823b	acdcf8e064d52149	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/sh-real-untouched.txt	killed 3 of 3
+2026-12-12T21:03:55Z	sh-concurrent	mutate	3b2823b	acdcf8e064d52149	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/sh-concurrent.txt	killed 1 of 1
+2026-12-12T21:04:03Z	sc-answers-nothing	run	3b2823b	2d7e94ad78c4731c	exit 0, 0.2 s	holds
+2026-12-12T21:04:03Z	sc-answers-nothing	sync	3b2823b	2d7e94ad78c4731c	judge steam-m1 fixes: home outside real home, resolved paths, skip replaced entries, one write per line, once-per-process logging, every export panic-tested	holds
+2026-12-12T21:04:04Z	sc-never-unwinds	run	3b2823b	2d7e94ad78c4731c	exit 0, 0.3 s	holds
+2026-12-12T21:04:04Z	sc-never-unwinds	sync	3b2823b	2d7e94ad78c4731c	judge steam-m1 fixes: home outside real home, resolved paths, skip replaced entries, one write per line, once-per-process logging, every export panic-tested	holds
+2026-12-12T21:04:04Z	sc-log-roundtrip	run	3b2823b	2d7e94ad78c4731c	exit 0, 0.2 s	holds
+2026-12-12T21:04:05Z	sc-log-roundtrip	sync	3b2823b	2d7e94ad78c4731c	judge steam-m1 fixes: home outside real home, resolved paths, skip replaced entries, one write per line, once-per-process logging, every export panic-tested	holds
+2026-12-12T21:04:05Z	sc-interface-summary	run	3b2823b	2d7e94ad78c4731c	exit 0, 0.2 s	holds
+2026-12-12T21:04:05Z	sc-interface-summary	sync	3b2823b	2d7e94ad78c4731c	judge steam-m1 fixes: home outside real home, resolved paths, skip replaced entries, one write per line, once-per-process logging, every export panic-tested	holds
+2026-12-12T21:04:06Z	sh-points-at-hearth	run	3b2823b	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-12T21:04:06Z	sh-points-at-hearth	sync	3b2823b	acdcf8e064d52149	judge steam-m1 fixes: home outside real home, resolved paths, skip replaced entries, one write per line, once-per-process logging, every export panic-tested	holds
+2026-12-12T21:04:06Z	sh-real-untouched	run	3b2823b	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-12T21:04:07Z	sh-real-untouched	sync	3b2823b	acdcf8e064d52149	judge steam-m1 fixes: home outside real home, resolved paths, skip replaced entries, one write per line, once-per-process logging, every export panic-tested	holds
+2026-12-12T21:04:07Z	sh-refuses-missing-lib	run	3b2823b	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-12T21:04:07Z	sh-refuses-missing-lib	sync	3b2823b	acdcf8e064d52149	judge steam-m1 fixes: home outside real home, resolved paths, skip replaced entries, one write per line, once-per-process logging, every export panic-tested	holds
+2026-12-12T21:04:08Z	sh-stays-current	run	3b2823b	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-12T21:04:08Z	sh-stays-current	sync	3b2823b	acdcf8e064d52149	judge steam-m1 fixes: home outside real home, resolved paths, skip replaced entries, one write per line, once-per-process logging, every export panic-tested	holds
+2026-12-12T21:04:08Z	sc-lines-whole	run	3b2823b	2d7e94ad78c4731c	exit 0, 0.3 s	holds
+2026-12-12T21:04:09Z	sc-lines-whole	sync	3b2823b	2d7e94ad78c4731c	judge steam-m1 fixes: home outside real home, resolved paths, skip replaced entries, one write per line, once-per-process logging, every export panic-tested	holds
+2026-12-12T21:04:09Z	sh-skips-replaced	run	3b2823b	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-12T21:04:10Z	sh-skips-replaced	sync	3b2823b	acdcf8e064d52149	judge steam-m1 fixes: home outside real home, resolved paths, skip replaced entries, one write per line, once-per-process logging, every export panic-tested	holds
+2026-12-12T21:04:10Z	sh-concurrent	run	3b2823b	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-12T21:04:10Z	sh-concurrent	sync	3b2823b	acdcf8e064d52149	judge steam-m1 fixes: home outside real home, resolved paths, skip replaced entries, one write per line, once-per-process logging, every export panic-tested	holds

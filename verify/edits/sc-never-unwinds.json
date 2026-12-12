@@ -1,8 +1,32 @@
 [
  {
   "file": "crates/hearth-steamclient/src/lib.rs",
+  "find": "pub extern \"C\" fn Steam_BGetCallback(_pipe: i32, _msg: *mut c_void, _call: *mut i32) -> bool {\n    guard(false, || {\n        test_panic_point();\n        false\n    })",
+  "replace": "pub extern \"C\" fn Steam_BGetCallback(_pipe: i32, _msg: *mut c_void, _call: *mut i32) -> bool {\n    test_panic_point();\n    false",
+  "why": "BGetCallback unguarded"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/lib.rs",
+  "find": "    guard((), test_panic_point)",
+  "replace": "    test_panic_point()",
+  "why": "ReleaseThreadLocalMemory unguarded"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/lib.rs",
+  "find": "    guard(std::ptr::null_mut(), || {\n        test_panic_point();",
+  "replace": "    test_panic_point();\n    guard(std::ptr::null_mut(), || {",
+  "why": "CreateInterface panics outside guard"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/lib.rs",
   "find": "std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or(fallback)",
   "replace": "std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|p| std::panic::resume_unwind(p))",
-  "why": "panic escapes"
+  "why": "guard rethrows"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/lib.rs",
+  "find": "    if !return_code.is_null() {\n        // SAFETY: non-null return_code points at an int the caller owns.\n        unsafe { *return_code = IFACE_FAILED };\n    }\n    guard(",
+  "replace": "    guard(",
+  "why": "return code only set inside guard"
  }
 ]

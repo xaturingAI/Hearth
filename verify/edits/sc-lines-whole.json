@@ -1,0 +1,8 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/lib.rs",
+  "find": "        let _ = f.write_all(format!(\"{line}\\n\").as_bytes());",
+  "replace": "        let _ = f.write_all(line.as_bytes());\n        let _ = f.write_all(b\"\\n\");",
+  "why": "two writes per line"
+ }
+]

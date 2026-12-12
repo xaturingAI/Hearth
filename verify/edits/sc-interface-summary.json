@@ -7,14 +7,8 @@
  },
  {
   "file": "crates/hearth-steamclient/src/lib.rs",
-  "find": "\"CreateInterface\" | \"Steam_IsKnownInterface\" | \"Steam_NotifyMissingInterface\"",
-  "replace": "\"CreateInterface\" | \"Steam_IsKnownInterface\"",
+  "find": "\"CreateInterface\" | \"Steam_IsKnownInterface\" | \"Steam_NotifyMissingInterface\")\n            && !out",
+  "replace": "\"CreateInterface\" | \"Steam_IsKnownInterface\")\n            && !out",
   "why": "missing-interface notices dropped"
- },
- {
-  "file": "crates/hearth-steamclient/src/lib.rs",
-  "find": "matches!(f.as_str(), \"CreateInterface\"",
-  "replace": "matches!(f.as_str(), \"Steam_BGetCallback\" | \"CreateInterface\"",
-  "why": "other calls counted"
  }
 ]

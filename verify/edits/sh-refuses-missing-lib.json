@@ -4,11 +4,5 @@
   "find": "    if !lib.is_file() {",
   "replace": "    if lib.is_dir() {",
   "why": "missing library accepted"
- },
- {
-  "file": "crates/hearth-steamclient/src/home.rs",
-  "find": "    if dir.starts_with(real.join(\".steam\")) {",
-  "replace": "    if dir.starts_with(real.join(\".nothing\")) {",
-  "why": "inside ~/.steam allowed"
  }
 ]
