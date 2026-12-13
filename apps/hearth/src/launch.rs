@@ -132,7 +132,16 @@ pub fn plan(db: &mut Database, paths: &Paths, config: &Config, game: &GameRow) -
                     if mode == "steam" {
                         return Ok(Plan::Steam { appid, url: format!("steam://rungameid/{appid}"), install: false });
                     }
-                    match steam_direct_plan(db, config, game.id, appid, &i.path, &cfg) {
+                    // Without the Steam client: plainly, or (a game that uses
+                    // steam_api) on Hearth's own Steam client.
+                    let direct = steam_direct_plan(db, config, game.id, appid, &i.path, &cfg).or_else(|why| {
+                        if db.uses_steam_api(game.id).ok().flatten() != Some(true) {
+                            return Err(why);
+                        }
+                        hearth_client_status(db, appid, &i.path)?;
+                        hearth_client_plan(db, paths, config, game).map_err(|e| format!("{e:#}"))
+                    });
+                    match direct {
                         Ok(plan) => Ok(plan),
                         Err(why) if mode == "direct" => Err(anyhow::anyhow!("cannot start {} without Steam: {why}", game.title)),
                         Err(why) => {
@@ -257,6 +266,80 @@ pub fn direct_status(db: &Database, game_id: i64, appid: u32) -> Result<(), Stri
     direct_basics(db, appid)
 }
 
+/// How a Steam game starts without the Steam client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoSteam {
+    /// It does not use Steam's API: Proton alone.
+    Plain,
+    /// It uses Steam's API: Hearth's own Steam client answers it.
+    HearthClient,
+}
+
+/// Whether (and how) a Steam game can start without the Steam client.
+pub fn no_steam_status(db: &Database, game_id: i64, appid: u32, install_dir: &Path) -> Result<NoSteam, String> {
+    match direct_status(db, game_id, appid) {
+        Ok(()) => Ok(NoSteam::Plain),
+        Err(_) if db.uses_steam_api(game_id).ok().flatten() == Some(true) => hearth_client_status(db, appid, install_dir).map(|()| NoSteam::HearthClient),
+        Err(why) => Err(why),
+    }
+}
+
+/// Anti-cheat shipped with the game (Easy Anti-Cheat, BattlEye): such games
+/// stay on Valve's Steam client (their servers check the real client, and
+/// a mismatch can cost the account).
+pub fn has_anti_cheat(install_dir: &Path) -> bool {
+    let hit = |p: &Path| {
+        let n = p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        n.contains("easyanticheat") || n.contains("battleye") || n == "start_protected_game.exe"
+    };
+    let Ok(top) = std::fs::read_dir(install_dir) else { return false };
+    for e in top.flatten() {
+        let p = e.path();
+        if hit(&p) {
+            return true;
+        }
+        if p.is_dir()
+            && let Ok(sub) = std::fs::read_dir(&p)
+            && sub.flatten().any(|e| hit(&e.path()))
+        {
+            return true;
+        }
+    }
+    false
+}
+
+/// What a launch on Hearth's own Steam client needs.
+pub fn hearth_client_status(db: &Database, appid: u32, install_dir: &Path) -> Result<(), String> {
+    if has_anti_cheat(install_dir) {
+        return Err("it ships anti-cheat, which needs Valve's Steam client".into());
+    }
+    direct_basics(db, appid)?;
+    if !steamclient_library().is_file() {
+        return Err(format!("Hearth's Steam client library is missing ({})", steamclient_library().display()));
+    }
+    if std::env::var_os("XDG_RUNTIME_DIR").is_none() {
+        return Err("XDG_RUNTIME_DIR is not set".into());
+    }
+    Ok(())
+}
+
+/// The language set in the user's Steam client (`registry.vdf`), else
+/// english. Games get it as their language, as Steam gives it.
+pub fn steam_language() -> String {
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    std::fs::read_to_string(home.join(".steam/registry.vdf")).ok().and_then(|t| language_in_registry(&t)).unwrap_or_else(|| "english".into())
+}
+
+/// The `language` value under HKCU/Software/Valve/Steam.
+pub fn language_in_registry(text: &str) -> Option<String> {
+    let start = text.find("\"Steam\"\n")?;
+    let block = &text[start..];
+    let block = &block[..block.find('}').unwrap_or(block.len())];
+    let line = block.lines().find(|l| l.trim_start().starts_with("\"language\""))?;
+    let v = line.trim_start().trim_start_matches("\"language\"").trim().trim_matches('"');
+    (!v.is_empty() && v.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).then(|| v.to_owned())
+}
+
 /// What every launch without the Steam client needs (launch info, Proton,
 /// libc6-shim), whether or not the game uses Steam's API.
 fn direct_basics(db: &Database, appid: u32) -> Result<(), String> {
@@ -336,9 +419,15 @@ fn direct_spec(db: &Database, config: &Config, appid: u32, install_dir: &Path, c
 /// Where Hearth's steamclient library is: `$HEARTH_STEAMCLIENT_SO`, else
 /// next to the `hearth` program (`libhearth_steamclient.so`).
 pub fn steamclient_library() -> PathBuf {
-    std::env::var_os("HEARTH_STEAMCLIENT_SO").map(PathBuf::from).unwrap_or_else(|| {
-        std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join("libhearth_steamclient.so"))).unwrap_or_default()
-    })
+    if let Some(p) = std::env::var_os("HEARTH_STEAMCLIENT_SO") {
+        return PathBuf::from(p);
+    }
+    let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) else { return PathBuf::new() };
+    // Next to the program (a build folder), else <prefix>/lib/hearth.
+    [dir.join("libhearth_steamclient.so"), dir.join("../lib/hearth/libhearth_steamclient.so")]
+        .into_iter()
+        .find(|p| p.is_file())
+        .unwrap_or_else(|| dir.join("libhearth_steamclient.so"))
 }
 
 /// The game home for Hearth's Steam client: outside the real home (it
@@ -468,7 +557,7 @@ async fn run_inner(
         // Hearth's own client and Valve reachable: keep the connection for
         // the game's run.
         if let (Some(_), Some(path), Some(conn)) = (&_session, link_path, conn) {
-            let game_info = crate::steamlink::Game { appid, steam_id: steam_id(paths)?, language: "english".into() };
+            let game_info = crate::steamlink::Game { appid, steam_id: steam_id(paths)?, language: steam_language() };
             let link = match crate::steamlink::start(&path, Arc::new(crate::steamlink::Live::new(conn.clone(), appid)), game_info) {
                 Ok(l) => Some(l),
                 Err(e) => {
@@ -671,7 +760,7 @@ pub fn hearth_session(allowed: Result<bool, String>, appid: u32, steam_id: u64, 
     let c = |s: &str| std::ffi::CString::new(s).ok();
     let (lang, country) = {
         let (_, country) = crate::epic::locale();
-        ("english".to_owned(), country)
+        (steam_language(), country)
     };
     Some(hearth_steamclient::session::Session {
         appid,
@@ -971,6 +1060,36 @@ pub fn stop(pgid: i32, prefix: Option<&Path>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The Steam client's own language setting is read only from
+    /// HKCU/Software/Valve/Steam; anything odd means english.
+    #[test]
+    fn steam_language_from_registry() {
+        let reg = "\"Registry\"\n{\n\t\"HKCU\"\n\t{\n\t\t\"Software\"\n\t\t{\n\t\t\t\"Valve\"\n\t\t\t{\n\t\t\t\t\"Steam\"\n\t\t\t\t{\n\t\t\t\t\t\"Rate\"\t\t\"30000\"\n\t\t\t\t\t\"language\"\t\t\"french\"\n\t\t\t\t}\n\t\t\t\t\"Steamsteamglobal\"\n\t\t\t\t{\n\t\t\t\t\t\"language\"\t\t\"german\"\n\t\t\t\t}\n";
+        assert_eq!(language_in_registry(reg).as_deref(), Some("french"));
+        assert_eq!(language_in_registry(&reg.replace("\"french\"", "\"fr ench\"")), None);
+        assert_eq!(language_in_registry(&reg.replace("\"language\"\t\t\"french\"", "")), None, "never another block's value");
+        assert_eq!(language_in_registry(""), None);
+    }
+
+    /// Games shipping Easy Anti-Cheat or BattlEye (at the top or one folder
+    /// down) are found; others are not.
+    #[test]
+    fn anti_cheat_is_found() {
+        let d = tempfile::tempdir().unwrap();
+        assert!(!has_anti_cheat(d.path()));
+        std::fs::create_dir_all(d.path().join("Game/Binaries")).unwrap();
+        std::fs::write(d.path().join("game.exe"), "").unwrap();
+        assert!(!has_anti_cheat(d.path()));
+        for (p, dir) in [("EasyAntiCheat", true), ("Game/BattlEye", true), ("start_protected_game.exe", false), ("Game/EasyAntiCheat_EOS.sys", false)] {
+            let t = tempfile::tempdir().unwrap();
+            let full = t.path().join(p);
+            std::fs::create_dir_all(full.parent().unwrap()).unwrap();
+            if dir { std::fs::create_dir_all(&full).unwrap() } else { std::fs::write(&full, "").unwrap() }
+            assert!(has_anti_cheat(t.path()), "{p}");
+        }
+        assert!(!has_anti_cheat(&d.path().join("missing")));
+    }
 
     /// hearth-session: a session exists only when ownership was allowed;
     /// it owns exactly the launched app; `online` is passed through.

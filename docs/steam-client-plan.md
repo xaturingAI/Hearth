@@ -244,3 +244,15 @@ forces an achievement unlock on the real account.
   playing-session conflicts, the game language (english for now).
 - 100x: 9 new properties (m3-*); judge verdict "fine", answers in
   `.100x/loops/steam-m3/answers.md`.
+
+## Play uses Hearth's client (2026-12-13)
+
+- "Automatic" and "Directly (no Steam)" now start a game that uses
+  steam_api on Hearth's own Steam client (game page says so). Through Steam
+  only for: games with anti-cheat (Easy Anti-Cheat / BattlEye files in the
+  game folder; auth tickets from Valve are M4), a non-proton-cachyos runner,
+  missing launch info, or the user's choice "Through Steam".
+- The library is looked up next to the program, then in
+  `<prefix>/lib/hearth/` (installed: `~/.local/lib/hearth/libhearth_steamclient.so`,
+  from `cargo build --release -p hearth-steamclient`).
+- Games get the language set in the Steam client (`~/.steam/registry.vdf`).

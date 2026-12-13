@@ -509,11 +509,14 @@ pub fn view<'a>(app: &'a App, g: &'a GameRow) -> Element<'a, Message> {
         && let Ok(appid) = g.provider_game_id.parse::<u32>()
     {
         let mode = SteamMode::from_key(app.ctx.db.launch_config(g.id).ok().and_then(|c| c.steam_mode).as_deref());
-        let direct = crate::launch::direct_status(&app.ctx.db, g.id, appid);
+        let direct = crate::launch::no_steam_status(&app.ctx.db, g.id, appid, &i.path);
         let how = match (mode, &direct) {
             (SteamMode::Steam, _) => "Starts through your Steam client (set below).".to_owned(),
-            (_, Ok(())) => "Starts directly with proton-cachyos: no Steam client needed. \
+            (_, Ok(crate::launch::NoSteam::Plain)) => "Starts directly with proton-cachyos: no Steam client needed. \
                             Steam's own launch options are not used; set options in Hearth."
+                .to_owned(),
+            (_, Ok(crate::launch::NoSteam::HearthClient)) => "Starts on Hearth's own Steam client: no Steam client needed. \
+                            Ownership, stats and achievements come from Valve for your account."
                 .to_owned(),
             (SteamMode::Direct, Err(why)) => format!("Cannot start without Steam: {why}."),
             (SteamMode::Auto, Err(why)) => format!("Starts through your Steam client: {why}."),
