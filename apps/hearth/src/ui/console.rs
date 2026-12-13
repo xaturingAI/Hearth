@@ -167,8 +167,8 @@ pub struct Console {
     reduce_motion: bool,
     /// Connected controllers: id → (name, glyph family). Hints follow the
     /// pad used last; the keyboard switches them back.
-    pads: Vec<(u32, String, PadKind)>,
-    last_input: Option<PadKind>,
+    pub(crate) pads: Vec<(u32, String, PadKind)>,
+    pub(crate) last_input: Option<PadKind>,
     lib_filter: LibFilter,
     /// Where Back from the quick menu returns to.
     menu_return: Focus,
@@ -179,6 +179,61 @@ pub struct Console {
     /// The Settings screen's state (kept while console mode is on, so it
     /// opens where you left it).
     pub runes: Option<runes::Runes>,
+    /// Why controllers do not work right now (SDL stuck or missing).
+    pub pad_note: Option<String>,
+    /// A short notice at the bottom ("Controller connected: …") and when
+    /// it goes away.
+    pub toast: Option<(String, Instant)>,
+    /// Raw sticks and triggers per pad (Settings → Controllers → test).
+    pub axes: Vec<PadAxes>,
+    /// The last button pressed, by name (controller test).
+    pub last_button: Option<String>,
+}
+
+/// One pad's raw sticks and triggers: (pad, left x/y, right x/y, LT/RT).
+pub type PadAxes = (u32, (i16, i16), (i16, i16), (i16, i16));
+
+/// A button's name as printed on the pad in use (controller test).
+pub fn button_name(b: Button, kind: Option<PadKind>) -> String {
+    let face = |xbox: &'static str, ps: &'static str, nin: &'static str| match kind {
+        Some(PadKind::PlayStation) => ps,
+        Some(PadKind::Nintendo) => nin,
+        _ => xbox,
+    };
+    match b {
+        Button::South => face("A", "Cross", "B"),
+        Button::East => face("B", "Circle", "A"),
+        Button::West => face("X", "Square", "Y"),
+        Button::North => face("Y", "Triangle", "X"),
+        Button::LeftShoulder => face("LB", "L1", "L"),
+        Button::RightShoulder => face("RB", "R1", "R"),
+        Button::LeftTrigger => face("LT", "L2", "ZL"),
+        Button::RightTrigger => face("RT", "R2", "ZR"),
+        Button::Start => face("Menu", "Options", "+"),
+        Button::Select => face("View", "Create", "-"),
+        Button::Guide => "Guide",
+        Button::LeftStick => "Left stick press",
+        Button::RightStick => "Right stick press",
+        Button::Up => "D-pad up",
+        Button::Down => "D-pad down",
+        Button::Left => "D-pad left",
+        Button::Right => "D-pad right",
+    }
+    .to_string()
+}
+
+/// How long a notice stays.
+const TOAST: Duration = Duration::from_secs(4);
+
+/// Hearth's controller calibration from the config, handed to the input
+/// thread (it reads it live).
+pub fn apply_calibration(cfg: &hearth_core::Config) {
+    let c = &cfg.controllers;
+    hearth_input::set_calibration(hearth_input::Calibration {
+        stick: c.stick_percent.clamp(10, 95) as f32 / 100.0,
+        trigger: c.trigger_percent.clamp(5, 95) as f32 / 100.0,
+        left_center: (c.left_center[0], c.left_center[1]),
+    });
 }
 
 #[derive(Debug, Clone)]
@@ -205,6 +260,8 @@ pub enum Msg {
     OpenSettings,
     /// Mouse on the Settings screen.
     Runes(runes::Msg),
+    /// Time to hide the notice.
+    ToastTick,
     /// Login session: ask to confirm a power action, or show the desktops.
     SessionAsk(SessionAsk),
     SessionCancel,
@@ -253,7 +310,12 @@ impl Console {
             hub: None,
             runes: None,
             osk: None,
+            pad_note: None,
+            toast: None,
+            axes: Vec::new(),
+            last_button: None,
         };
+        apply_calibration(&app.ctx.config);
         c.backdrop = c.selected.and_then(|id| app.game(id)).and_then(|g| backdrop_for(app, g));
         c
     }
@@ -527,26 +589,61 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
         }
         Msg::Key(_) => {}
         Msg::Pad(e) => match e {
+            PadEvent::Ready => {
+                // Pads known from before (a game held them meanwhile) are
+                // re-announced now; forget the old list.
+                c.pads.clear();
+                c.axes.clear();
+                c.pad_note = None;
+            }
             PadEvent::Connected { pad, name, kind } => {
+                tracing::info!("console: controller connected: {name}");
+                let fresh = !c.pads.iter().any(|p| p.0 == pad);
                 c.pads.retain(|p| p.0 != pad);
-                c.pads.push((pad, name, kind));
+                c.pads.push((pad, name.clone(), kind));
                 c.last_input = Some(kind);
+                c.pad_note = None;
+                if fresh {
+                    c.toast = Some((format!("Controller connected: {name}"), Instant::now()));
+                }
             }
             PadEvent::Disconnected { pad } => {
+                let name = c.pads.iter().find(|p| p.0 == pad).map(|p| p.1.clone()).unwrap_or_else(|| "controller".into());
+                tracing::info!("console: controller unplugged: {name}");
                 c.pads.retain(|p| p.0 != pad);
+                c.axes.retain(|a| a.0 != pad);
                 if c.pads.is_empty() {
                     c.last_input = None;
                 }
+                c.toast = Some((format!("Controller unplugged: {name}"), Instant::now()));
             }
             PadEvent::Press { pad, button, .. } => {
                 c.last_input = c.pads.iter().find(|p| p.0 == pad).map(|p| p.2).or(Some(PadKind::Generic));
+                c.last_button = Some(button_name(button, c.last_input));
                 if let Some(a) = action_for_button(button) {
                     return update(app, Msg::Action(a));
                 }
             }
             PadEvent::Release { .. } => {}
-            PadEvent::Unavailable(why) => tracing::info!("no controller support: {why}"),
+            PadEvent::Axes { pad, left, right, triggers } => {
+                c.axes.retain(|a| a.0 != pad);
+                c.axes.push((pad, left, right, triggers));
+            }
+            PadEvent::Stuck(why) => {
+                tracing::warn!("console: controllers: {why}");
+                c.toast = Some((why.clone(), Instant::now()));
+                c.pad_note = Some(why);
+            }
+            PadEvent::Unavailable(why) => {
+                tracing::info!("no controller support: {why}");
+                c.pad_note = Some(format!("No controller support: {why}"));
+            }
         },
+        Msg::ToastTick => {
+            if c.toast.as_ref().is_some_and(|t| t.1.elapsed() >= TOAST) {
+                c.toast = None;
+            }
+        }
         Msg::Clock => c.clock = clock_text(),
         Msg::Frame(now) => {
             let dt = c.last_frame.map_or(Duration::ZERO, |t| now - t);
@@ -938,6 +1035,9 @@ pub fn subscription(app: &App) -> iced::Subscription<Message> {
         keyboard::listen().map(|e| Message::Console(Msg::Key(e))),
         iced::time::every(Duration::from_secs(10)).map(|_| Message::Console(Msg::Clock)),
     ];
+    if c.toast.is_some() {
+        subs.push(iced::time::every(Duration::from_millis(500)).map(|_| Message::Console(Msg::ToastTick)));
+    }
     let in_settings = c.focus == Focus::Settings || matches!((c.focus, c.menu_return), (Focus::Menu(_), Focus::Settings));
     let settings_moving = in_settings && c.runes.as_ref().is_some_and(|r| runes::animating(app, r));
     if c.fade < 1.0 || settings_moving {
@@ -1104,9 +1204,14 @@ fn top_bar(app: &App, look: Look, c: &Console) -> Element<'static, Message> {
     if !app.downloads.is_empty() {
         r = r.push(text(format!("⬇ {}", app.downloads.len())).size(look.sz(16.0)));
     }
-    if let Some((_, name, _)) = c.pads.last() {
-        r = r.push(text(name.clone()).size(look.sz(16.0)).color(look.text_dim));
-    }
+    let pads = match (c.pads.len(), &c.pad_note) {
+        (0, Some(_)) => "Controller not answering".to_owned(),
+        (0, None) if !app.running.is_empty() => "Controllers with the game".to_owned(),
+        (0, None) => "No controller".to_owned(),
+        (1, _) => c.pads[0].1.clone(),
+        (n, _) => format!("{n} controllers"),
+    };
+    r = r.push(text(format!("◉ {pads}")).size(look.sz(16.0)).color(if c.pads.is_empty() { look.text_dim } else { look.text }));
     if let Some(name) = super::steam::account_name(&app.steam) {
         r = r.push(text(name).size(look.sz(16.0)));
     }
@@ -1155,7 +1260,21 @@ fn quick_menu<'a>(app: &'a App, look: Look, c: &Console) -> Element<'a, Message>
     container(container(list).padding(28).style(panel_style(look, 1.0))).center(Length::Fill).into()
 }
 
+/// The console screen with a notice on top when one is showing.
 pub fn view<'a>(app: &'a App, c: &'a Console) -> Element<'a, Message> {
+    let screen = view_screen(app, c);
+    let Some((msg, _)) = &c.toast else { return screen };
+    let look = Look::of(app);
+    let note = container(text(msg.clone()).size(look.sz(17.0)).color(look.text)).padding([12, 22]).style(move |_| container::Style {
+        background: Some(Background::Color(Color { a: 0.88, ..Color::from_rgb8(0x14, 0x10, 0x0c) })),
+        border: Border { color: Color { a: 0.5, ..look.accent }, width: 1.0, radius: 12.0.into() },
+        ..container::Style::default()
+    });
+    let layer = container(note).width(Length::Fill).height(Length::Fill).align_x(Alignment::Center).align_y(Alignment::End).padding([96, 40]);
+    stack![screen, layer].width(Length::Fill).height(Length::Fill).into()
+}
+
+fn view_screen<'a>(app: &'a App, c: &'a Console) -> Element<'a, Message> {
     let look = Look::of(app);
     let shell = &app.theme.theme.console;
     // Backdrop: previous picture fading out under the new one.

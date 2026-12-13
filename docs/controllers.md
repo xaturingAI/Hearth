@@ -38,6 +38,24 @@ SDL could no longer open it, also from a plain SDL test program, until the
 pad was re-plugged (still being confirmed). If the pad does not show up,
 unplug and plug it in again, then rerun the test above.
 
+## A mouse can block every controller (found 2026-12-13)
+
+SDL's libusb pass asks every USB HID device for its strings. The Corsair
+Scimitar mouse here (`1b1c:1b3e`) never answers, and SDL's start blocked in
+the kernel (`usbd_do_request_flags`), so Hearth saw no pads at all. Hearth now
+reads `usbconfig dump_device_desc dump_curr_config_desc` before starting SDL
+and puts every device with a boot keyboard/mouse interface (HID protocol 1
+or 2; Valve devices kept) into `SDL_HIDAPI_IGNORE_DEVICES`. A watchdog thread
+reports "not answering" when SDL is silent for 8 s (a pad a game left in a
+bad state: unplug and plug it in again; `usbconfig reset` needs root).
+
+Console mode shows controllers: the top bar names the pad (or "No
+controller" / "Controller not answering"), and a notice appears when a pad
+is plugged in or unplugged. Settings → Controllers has stick sensitivity,
+trigger point and **Test and calibrate** (live sticks/triggers; A stores the
+left stick's rest position as its centre, X resets). These change Hearth's
+menus only; games read pads themselves.
+
 ## Not done yet
 
 - Battery level, rumble on confirm, a controller test screen inside Hearth

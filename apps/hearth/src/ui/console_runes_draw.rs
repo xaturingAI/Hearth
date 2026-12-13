@@ -625,7 +625,9 @@ impl Scene<'_> {
         self.text(f, format!("Page {} of {} · {} / {} turn the page", i + 1, RUNES.len(), self.btn(Btn::Lb), self.btn(Btn::Rb)), Point::new(x, BOOK.y + BOOK.height - 40.0), 13.0, INTER, a(p.ink_soft, alpha * 0.85), TextAlign::Left, Vertical::Bottom);
 
         // Right page: rows, or a picker.
-        if let Some((prow, at)) = self.r.picker {
+        if self.r.test {
+            self.pad_test(f, k);
+        } else if let Some((prow, at)) = self.r.picker {
             self.picker(f, prow, at, k);
         } else {
             for (n, def) in rune.rows.iter().enumerate() {
@@ -683,7 +685,7 @@ impl Scene<'_> {
                 self.mesh_fill(f, &Path::circle(Point::new(kx, mid), 12.0), a(Color::from_rgb8(0xff, 0xf8, 0xea), k));
             }
             Shown::Slider { at, of, label } => {
-                let tx = right - 60.0 - 160.0;
+                let tx = right - 84.0 - 160.0;
                 let track = Rectangle::new(Point::new(tx, mid - 3.0), Size::new(160.0, 6.0));
                 self.mesh_fill(f, &Path::rounded_rectangle(track.position(), track.size(), 3.0.into()), a(Color::from_rgb8(0xcd, 0xb9, 0x95), k));
                 let frac = if of > 1 { at as f32 / (of - 1) as f32 } else { 0.0 };
@@ -743,6 +745,93 @@ impl Scene<'_> {
         }
     }
 
+    /// Settings → Controllers → Test and calibrate: live sticks and
+    /// triggers of the first pad, with Hearth's thresholds drawn in.
+    fn pad_test(&self, f: &mut Frame, k: f32) {
+        let p = self.pal;
+        let x0 = Self::right_x();
+        let w = Self::right_w();
+        self.text(f, "Test and calibrate", Point::new(x0, BOOK.y + 32.0 + 18.0), 26.0, CINZEL, a(p.ink, k), TextAlign::Left, Vertical::Center);
+        let Some(&(_, left, right, trig)) = self.con.axes.first() else {
+            let msg = match (&self.con.pad_note, self.con.pads.first()) {
+                (Some(why), _) => why.clone(),
+                (None, Some(pad)) => format!("{}: move a stick or press a trigger.", pad.1),
+                (None, None) => "No controller connected. Plug one in; it shows up here.".into(),
+            };
+            self.put_text(f, Text {
+                content: msg,
+                position: Point::new(x0, BOOK.y + 100.0),
+                max_width: w,
+                color: a(p.ink_soft, k),
+                size: Pixels(21.0),
+                line_height: LineHeight::Relative(1.4),
+                font: CORMORANT_IT,
+                align_x: TextAlign::Left,
+                align_y: Vertical::Top,
+                shaping: Shaping::Advanced,
+            });
+            return;
+        };
+        let cal = &self.app.ctx.config.controllers;
+        let full = 32767.0f32;
+        let rad = 66.0;
+        let top = BOOK.y + 92.0;
+        let stick = |f: &mut Frame, cx: f32, label: &str, xy: (i16, i16), centre: (i16, i16), ring: Option<f32>| {
+            let c = Point::new(cx, top + rad);
+            self.mesh_stroke(f, &Path::circle(c, rad), Stroke::default().with_color(a(p.rule, k)).with_width(1.5));
+            self.mesh_stroke(f, &Path::line(Point::new(c.x - rad, c.y), Point::new(c.x + rad, c.y)), Stroke::default().with_color(a(p.rule, 0.5 * k)).with_width(1.0));
+            self.mesh_stroke(f, &Path::line(Point::new(c.x, c.y - rad), Point::new(c.x, c.y + rad)), Stroke::default().with_color(a(p.rule, 0.5 * k)).with_width(1.0));
+            let cc = Point::new(c.x + centre.0 as f32 / full * rad, c.y + centre.1 as f32 / full * rad);
+            if let Some(r) = ring {
+                // Past this ring the stick moves Hearth's focus.
+                self.mesh_stroke(f, &Path::circle(cc, r * rad), Stroke { style: stroke::Style::Solid(a(p.control, 0.7 * k)), width: 1.5, line_dash: stroke::LineDash { segments: &[4.0, 3.0], offset: 0 }, ..Stroke::default() });
+                self.mesh_fill(f, &Path::circle(cc, 3.0), a(p.control, k));
+            }
+            let dot = Point::new(c.x + xy.0 as f32 / full * rad, c.y + xy.1 as f32 / full * rad);
+            self.mesh_fill(f, &Path::circle(dot, 9.0), a(p.ink, k));
+            self.text(f, label, Point::new(c.x, top + 2.0 * rad + 12.0), 15.0, INTER_MED, a(p.ink_soft, k), TextAlign::Center, Vertical::Top);
+            self.text(f, format!("{:+6}  {:+6}", xy.0, xy.1), Point::new(c.x, top + 2.0 * rad + 32.0), 13.0, INTER, a(p.ink_soft, 0.8 * k), TextAlign::Center, Vertical::Top);
+        };
+        let lc = (cal.left_center[0], cal.left_center[1]);
+        stick(f, x0 + rad + 4.0, "Left stick", left, lc, Some(cal.stick_percent as f32 / 100.0));
+        stick(f, x0 + 3.0 * rad + 40.0, "Right stick", right, (0, 0), None);
+        // Triggers: fill = how far pressed, line = Hearth's trigger point.
+        let bar_h = 2.0 * rad;
+        for (n, (v, label)) in [(trig.0, "LT"), (trig.1, "RT")].into_iter().enumerate() {
+            let bx = x0 + 4.0 * rad + 86.0 + n as f32 * 54.0;
+            let r = Rectangle::new(Point::new(bx, top), Size::new(24.0, bar_h));
+            self.mesh_stroke(f, &Path::rounded_rectangle(r.position(), r.size(), 6.0.into()), Stroke::default().with_color(a(p.rule, k)).with_width(1.5));
+            let frac = (v.max(0) as f32 / full).clamp(0.0, 1.0);
+            if frac > 0.01 {
+                self.mesh_fill(f, &Path::rounded_rectangle(Point::new(bx, top + bar_h * (1.0 - frac)), Size::new(24.0, bar_h * frac), 6.0.into()), a(p.control, k));
+            }
+            let ty = top + bar_h * (1.0 - cal.trigger_percent as f32 / 100.0);
+            self.mesh_stroke(f, &Path::line(Point::new(bx - 6.0, ty), Point::new(bx + 30.0, ty)), Stroke::default().with_color(a(p.ink, k)).with_width(2.0));
+            self.text(f, label, Point::new(bx + 12.0, top + bar_h + 12.0), 15.0, INTER_MED, a(p.ink_soft, k), TextAlign::Center, Vertical::Top);
+        }
+        let mut y = top + bar_h + 70.0;
+        if let Some(b) = &self.con.last_button {
+            self.text(f, format!("Last button: {b}"), Point::new(x0, y), 16.0, INTER, a(p.ink, k), TextAlign::Left, Vertical::Top);
+        }
+        y += 34.0;
+        self.put_text(f, Text {
+            content: format!(
+                "Let go of the sticks and press {} to make where the left stick rests its centre (fixes drift). {} resets it. The dashed ring is how far the stick goes before Hearth moves; triggers count past the line. These settings are for Hearth's menus; games read the controller themselves.",
+                self.btn(Btn::A),
+                self.btn(Btn::X)
+            ),
+            position: Point::new(x0, y),
+            max_width: w,
+            color: a(p.ink_soft, k),
+            size: Pixels(17.0),
+            line_height: LineHeight::Relative(1.35),
+            font: CORMORANT_IT,
+            align_x: TextAlign::Left,
+            align_y: Vertical::Top,
+            shaping: Shaping::Advanced,
+        });
+    }
+
     // -- chrome --------------------------------------------------------------
 
     fn top_bar(&self, f: &mut Frame) {
@@ -772,6 +861,8 @@ impl Scene<'_> {
         self.top_stroke(f, &Path::line(Point::new(0.0, top), Point::new(W, top)), Stroke::default().with_color(Color { a: 0.12, ..p.accent }).with_width(1.0));
         let hints: Vec<(Btn, &str)> = if self.r.confirm.is_some() {
             vec![(Btn::A, "Confirm"), (Btn::B, "Cancel")]
+        } else if self.r.test {
+            vec![(Btn::A, "Set centre"), (Btn::X, "Reset centre"), (Btn::B, "Back")]
         } else if self.r.picker.is_some() {
             vec![(Btn::A, "Choose"), (Btn::B, "Back"), (Btn::Y, "Toggle glow")]
         } else {
@@ -836,6 +927,10 @@ impl Scene<'_> {
     /// The button's name in the words of the input in use.
     fn btn(&self, b: Btn) -> String {
         let s = match (self.con.last_input, b) {
+            (None, Btn::X) => "M",
+            (Some(PadKind::PlayStation), Btn::X) => "□",
+            (Some(PadKind::Nintendo), Btn::X) => "Y",
+            (Some(_), Btn::X) => "X",
             (None, Btn::A) => "Enter",
             (None, Btn::B) => "Esc",
             (None, Btn::Y) => "Y",
@@ -913,6 +1008,7 @@ impl Scene<'_> {
 enum Btn {
     A,
     B,
+    X,
     Y,
     Ls,
     Lb,

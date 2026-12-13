@@ -32,6 +32,27 @@ pub struct Config {
     pub library: LibraryConfig,
     pub epic: EpicConfig,
     pub runes: RunesConfig,
+    pub controllers: ControllersConfig,
+}
+
+/// How Hearth reads controllers in its own menus (console Settings →
+/// Controllers). Games read pads themselves; these do not change games.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct ControllersConfig {
+    /// How far (percent of full tilt) the left stick must go to move.
+    pub stick_percent: u8,
+    /// How far (percent) a trigger must go to count as pressed.
+    pub trigger_percent: u8,
+    /// Where the left stick rests (x, y in SDL units), taken off first;
+    /// fixes a stick that drifts.
+    pub left_center: [i16; 2],
+}
+
+impl Default for ControllersConfig {
+    fn default() -> Self {
+        Self { stick_percent: 61, trigger_percent: 49, left_center: [0, 0] }
+    }
 }
 
 /// Your choices on the console Settings screen ("Hearth Runes") that

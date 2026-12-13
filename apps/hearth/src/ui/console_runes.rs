@@ -52,6 +52,13 @@ pub enum Bind {
     Scale,
     /// Live: controllers connected now (read-only).
     Pads,
+    /// `[controllers] stick_percent`.
+    StickSensitivity,
+    /// `[controllers] trigger_percent`.
+    TriggerPoint,
+    /// Opens the live controller test; A there stores the stick centre
+    /// (`[controllers] left_center`).
+    PadTest,
     /// `scan_roots` (read-only here; edited in Desktop mode).
     ScanFolders,
     /// `[runners] default`.
@@ -143,11 +150,12 @@ pub const RUNES: [Rune; 10] = [
         path: "M8 12 L20 28 L32 12 M20 28 V36 M14 5 H26",
         rows: &[
             r("Connected pads", Value, Pads),
+            r("Stick sensitivity", Slider, StickSensitivity),
+            r("Trigger point", Slider, TriggerPoint),
+            r("Test and calibrate", Value, PadTest),
             r("Button glyphs", Value, Todo("controllers.glyphs")),
             r("Remap buttons", Value, Todo("controllers.remap")),
             r("Rumble", Toggle, Todo("controllers.rumble")),
-            r("Stick sensitivity", Slider, Todo("controllers.stick_sensitivity")),
-            r("Controller test", Value, Todo("controllers.test")),
         ],
     },
     Rune {
@@ -244,6 +252,15 @@ pub const RUNES: [Rune; 10] = [
 /// The ink colours offered on the Rice page.
 pub const INKS: [&str; 4] = ["#8a4316", "#2b1f15", "#2f5d57", "#5b2a4a"];
 
+/// Stick sensitivity steps: (percent of full tilt to move, name).
+pub const STICK_STEPS: [(u8, &str); 5] = [(80, "Very low"), (70, "Low"), (61, "Medium"), (50, "High"), (40, "Very high")];
+/// Trigger point steps: (percent pressed to count, name).
+pub const TRIGGER_STEPS: [(u8, &str); 5] = [(15, "Light"), (30, "Soft"), (49, "Medium"), (65, "Firm"), (80, "Very firm")];
+
+fn nearest(steps: &[(u8, &str)], v: u8) -> usize {
+    steps.iter().enumerate().min_by_key(|(_, s)| (s.0 as i32 - v as i32).abs()).map_or(0, |(i, _)| i)
+}
+
 /// Interface scales offered on the Display page.
 const SCALES: [f32; 7] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0];
 
@@ -264,6 +281,8 @@ pub struct Env {
     /// Screens connected (login session only).
     pub screens: Vec<String>,
     pub pads: Vec<String>,
+    /// Why controllers do not work right now.
+    pub pad_note: Option<String>,
     pub steam: Option<String>,
     pub epic: Option<String>,
     /// Theme folders installed (besides "default").
@@ -302,6 +321,8 @@ pub enum Effect {
     /// trial; saved only when kept).
     TryScreens(crate::session::Screens),
     TryMainScreen(String),
+    /// Save and hand the new calibration to the input thread.
+    Controllers,
     /// Ask first, then quit.
     AskQuit,
     /// Leave for the desktop (asks first).
@@ -349,10 +370,20 @@ pub fn shown(cfg: &Config, env: &Env, b: Bind) -> Shown {
         MainScreen => Shown::Value(if cfg.console.main_screen.is_empty() { "Automatic".into() } else { cfg.console.main_screen.clone() }),
         Scale => Shown::Value(scale_label(cfg.ui.scale)),
         Pads => Shown::Info(match env.pads.len() {
+            0 if env.pad_note.is_some() => "Not answering: plug it in again".into(),
             0 => "None connected".into(),
             1 => env.pads[0].clone(),
             n => format!("{n} pads"),
         }),
+        StickSensitivity => {
+            let at = nearest(&STICK_STEPS, cfg.controllers.stick_percent);
+            Shown::Slider { at, of: STICK_STEPS.len(), label: STICK_STEPS[at].1.into() }
+        }
+        TriggerPoint => {
+            let at = nearest(&TRIGGER_STEPS, cfg.controllers.trigger_percent);
+            Shown::Slider { at, of: TRIGGER_STEPS.len(), label: TRIGGER_STEPS[at].1.into() }
+        }
+        PadTest => Shown::Value(if cfg.controllers.left_center == [0, 0] { "Open".into() } else { "Centre set".into() }),
         ScanFolders => Shown::Info(match cfg.scan_roots.len() {
             0 => "None (Desktop mode adds them)".into(),
             1 => path_label(&cfg.scan_roots[0]),
@@ -521,6 +552,19 @@ pub fn adjust(cfg: &mut Config, env: &Env, b: Bind, dir: i32) -> Option<Effect> 
             }
             cfg.runes.flicker = Some(want);
         }
+        StickSensitivity | TriggerPoint => {
+            let (steps, v) = if b == StickSensitivity { (&STICK_STEPS, &mut cfg.controllers.stick_percent) } else { (&TRIGGER_STEPS, &mut cfg.controllers.trigger_percent) };
+            let at = nearest(steps, *v) as i32;
+            let next = match dir {
+                0 => (at + 1) % steps.len() as i32,
+                d => (at + d).clamp(0, steps.len() as i32 - 1),
+            };
+            if steps[next as usize].0 == *v {
+                return Some(Effect::None);
+            }
+            *v = steps[next as usize].0;
+            return Some(Effect::Controllers);
+        }
         Ink => {
             let now = ink(cfg, env);
             let at = INKS.iter().position(|s| s.eq_ignore_ascii_case(&now)).map_or(-1, |i| i as i32);
@@ -628,6 +672,8 @@ pub struct Runes {
     pub trans: Option<(Trans, Instant)>,
     /// A short note under the rows ("Saved", why something did not work).
     pub note: Option<String>,
+    /// The live controller test is open on the Controllers page.
+    pub test: bool,
     pub sprites: RefCell<Sprites>,
 }
 
@@ -643,6 +689,7 @@ impl Runes {
             born: Instant::now(),
             trans: Some((Trans::Close, Instant::now())),
             note: None,
+            test: false,
             sprites: RefCell::new(Sprites::default()),
         }
     }
@@ -697,6 +744,7 @@ pub fn env(app: &App) -> Env {
         in_session: crate::session::in_session(),
         screens: app.session_screens.clone(),
         pads: c.map(|c| c.pads.iter().map(|p| p.1.clone()).collect()).unwrap_or_default(),
+        pad_note: c.and_then(|c| c.pad_note.clone()),
         steam: super::super::steam::account_name(&app.steam),
         epic: super::super::epic::account_name(&app.epic),
         themes,
@@ -743,7 +791,14 @@ pub fn open(app: &mut App) -> Task<Message> {
     Task::none()
 }
 
+/// Leaves the controller test (stops the stick reports).
+fn end_test(app: &mut App) {
+    hearth_input::report_axes(false);
+    with(app, |r| r.test = false);
+}
+
 fn close(app: &mut App) {
+    end_test(app);
     if let Some(c) = app.console.as_mut() {
         c.focus = Focus::Tiles;
     }
@@ -764,6 +819,12 @@ fn apply(app: &mut App, e: Effect) -> Task<Message> {
         Effect::None => Task::none(),
         Effect::Save => {
             let note = saved(app);
+            with(app, |r| r.note = note);
+            Task::none()
+        }
+        Effect::Controllers => {
+            let note = saved(app);
+            super::apply_calibration(&app.ctx.config);
             with(app, |r| r.note = note);
             Task::none()
         }
@@ -817,6 +878,7 @@ fn toggle_glow_now(app: &mut App) -> Task<Message> {
 }
 
 fn turn_to(app: &mut App, page: usize) {
+    end_test(app);
     with(app, |r| {
         if r.focus != page {
             r.focus = page;
@@ -837,6 +899,14 @@ fn activate(app: &mut App, row: usize) -> Task<Message> {
     }
     match def.bind {
         Quit => apply(app, Effect::AskQuit),
+        PadTest => {
+            hearth_input::report_axes(true);
+            with(app, |r| {
+                r.test = true;
+                r.note = None;
+            });
+            Task::none()
+        }
         ReturnToDesktop => apply(app, Effect::AskDesktop),
         b if !options(&app.ctx.config, &env, b).is_empty() => {
             let opts = options(&app.ctx.config, &env, b);
@@ -909,6 +979,30 @@ pub fn act(app: &mut App, a: Action) -> Task<Message> {
             Action::Back => close(app),
             _ => {}
         },
+        View::Book if app.console.as_ref().and_then(|c| c.runes.as_ref()).is_some_and(|r| r.test) => match a {
+            Action::Back => end_test(app),
+            Action::Confirm => {
+                // The left stick's rest position becomes its centre.
+                let left = app.console.as_ref().and_then(|c| c.axes.first()).map(|a| a.1);
+                let note = match left {
+                    Some((x, y)) => {
+                        app.ctx.config.controllers.left_center = [x, y];
+                        format!("Centre set to {x}, {y}")
+                    }
+                    None => "Move a stick once so Hearth can see it, then press again".into(),
+                };
+                let t = if left.is_some() { apply(app, Effect::Controllers) } else { Task::none() };
+                with(app, |r| r.note = Some(note));
+                return t;
+            }
+            Action::Manage => {
+                app.ctx.config.controllers.left_center = [0, 0];
+                let t = apply(app, Effect::Controllers);
+                with(app, |r| r.note = Some("Centre reset".into()));
+                return t;
+            }
+            _ => {}
+        },
         View::Book => {
             if let Some((prow, at)) = picker {
                 let n = RUNES[focus].rows.get(prow).map_or(0, |d| options(&app.ctx.config, &env(app), d.bind).len());
@@ -931,6 +1025,7 @@ pub fn act(app: &mut App, a: Action) -> Task<Message> {
                 Action::PageLeft => turn_to(app, ring_step(focus, RUNES.len(), -1)),
                 Action::PageRight => turn_to(app, ring_step(focus, RUNES.len(), 1)),
                 Action::Back => {
+                    end_test(app);
                     with(app, |r| {
                         r.view = View::Circle;
                         r.rail = false;
@@ -1021,7 +1116,7 @@ mod tests {
         assert_eq!(RUNES.len(), 10);
         for (rune, g) in RUNES.iter().zip(GLYPHS.iter()) {
             assert!(!g.is_empty(), "{} glyph parses", rune.name);
-            assert!(!rune.rows.is_empty() && rune.rows.len() <= 6, "{} rows fit the page", rune.name);
+            assert!(!rune.rows.is_empty() && rune.rows.len() <= 7, "{} rows fit the page", rune.name);
         }
         assert_eq!(RUNES[0].name, "Display");
         assert_eq!(RUNES[7].name, "Rice");
@@ -1126,6 +1221,28 @@ mod tests {
         assert_eq!(shown(&back, &env, Scale), Shown::Value("125 %".into()));
         assert_eq!(shown(&back, &env, Compositor), Shown::Value("Cage".into()));
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn controller_sliders_step_and_save() {
+        let env = env();
+        let mut cfg = Config::default();
+        assert!(matches!(shown(&cfg, &env, StickSensitivity), Shown::Slider { at: 2, of: 5, .. }), "default 61 % = Medium");
+        assert_eq!(adjust(&mut cfg, &env, StickSensitivity, 1), Some(Effect::Controllers));
+        assert_eq!(cfg.controllers.stick_percent, 50);
+        adjust(&mut cfg, &env, StickSensitivity, 1);
+        assert_eq!(adjust(&mut cfg, &env, StickSensitivity, 1), Some(Effect::None), "stops at the end");
+        assert_eq!(cfg.controllers.stick_percent, 40);
+        adjust(&mut cfg, &env, TriggerPoint, -1);
+        assert_eq!(cfg.controllers.trigger_percent, 30);
+        assert!(matches!(shown(&cfg, &env, TriggerPoint), Shown::Slider { at: 1, label, .. } if label == "Soft"));
+        // A hand-edited value shows as the nearest step.
+        cfg.controllers.stick_percent = 63;
+        assert!(matches!(shown(&cfg, &env, StickSensitivity), Shown::Slider { at: 2, .. }));
+        let no = Env { pad_note: Some("stuck".into()), ..env.clone() };
+        assert_eq!(shown(&cfg, &no, Pads), Shown::Info("Not answering: plug it in again".into()));
+        let one = Env { pads: vec!["Xbox One S Controller".into()], ..env };
+        assert_eq!(shown(&cfg, &one, Pads), Shown::Info("Xbox One S Controller".into()));
     }
 
     #[test]

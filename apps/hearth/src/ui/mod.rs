@@ -866,7 +866,19 @@ impl App {
                 }
                 let row = p.split(':').find_map(|x| x.strip_prefix("row").and_then(|n| n.parse::<usize>().ok()));
                 let pick = p.split(':').any(|x| x == "pick");
+                let test = p.split(':').any(|x| x == "test");
+                let fake = p.split(':').any(|x| x == "fakeaxes");
                 let open = console::runes::open(self);
+                if let Some(c) = self.console.as_mut()
+                    && fake
+                {
+                    {
+                        c.pads = vec![(1, "Xbox One S Controller (sample)".into(), hearth_input::PadKind::Xbox)];
+                        c.axes = vec![(1, (9_000, -2_500), (-14_000, 21_000), (6_000, 27_000))];
+                        c.last_button = Some("South".into());
+                        c.last_input = Some(hearth_input::PadKind::Xbox);
+                    }
+                }
                 if let Some(r) = self.console.as_mut().and_then(|c| c.runes.as_mut()) {
                     r.trans = None;
                     if let Some(n) = page {
@@ -876,6 +888,7 @@ impl App {
                         if pick {
                             r.picker = Some((r.row, 0));
                         }
+                        r.test = test;
                     } else if let Some(n) = row {
                         r.focus = n;
                     }
