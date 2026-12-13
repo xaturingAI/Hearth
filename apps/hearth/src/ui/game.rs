@@ -91,7 +91,7 @@ impl std::fmt::Display for SteamMode {
         f.write_str(match self {
             SteamMode::Auto => "Automatic",
             SteamMode::Steam => "Through Steam",
-            SteamMode::Direct => "Directly (no Steam)",
+            SteamMode::Direct => "Through Hearth (no Steam client)",
         })
     }
 }

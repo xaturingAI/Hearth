@@ -32,6 +32,8 @@ pub struct AppManifest {
     pub build_id: Option<String>,
     pub size_on_disk: Option<u64>,
     pub state_flags: u32,
+    /// DLC whose depots are installed (`InstalledDepots/<depot>/dlcappid`).
+    pub installed_dlc: Vec<u32>,
 }
 
 impl AppManifest {
@@ -104,6 +106,15 @@ pub fn parse_app_manifest(path: &Path, text: &str) -> Result<AppManifest, SteamF
         build_id: get_str(&root, "buildid").map(str::to_owned),
         size_on_disk: get_str(&root, "SizeOnDisk").and_then(|s| s.parse().ok()),
         state_flags: get_str(&root, "StateFlags").and_then(|s| s.parse().ok()).unwrap_or(0),
+        installed_dlc: {
+            let mut v: Vec<u32> = get(&root, "InstalledDepots")
+                .and_then(Value::get_obj)
+                .map(|o| o.0.values().filter_map(|d| d.first()?.get_obj()).filter_map(|d| get_str(d, "dlcappid")?.parse().ok()).collect())
+                .unwrap_or_default();
+            v.sort_unstable();
+            v.dedup();
+            v
+        },
     })
 }
 
@@ -292,6 +303,15 @@ mod tests {
         assert_eq!(f[0].path, PathBuf::from("/home/u/.steam/steam"));
         assert_eq!(f[0].apps, vec![1826330, 228980]);
         assert_eq!(f[1].apps, vec![1928420]);
+    }
+
+    #[test]
+    fn installed_dlc_from_manifest() {
+        let text = "\"AppState\"\n{\n\t\"appid\"\t\t\"374320\"\n\t\"installdir\"\t\t\"DARK SOULS III\"\n\t\"InstalledDepots\"\n\t{\n\t\t\"374321\"\n\t\t{\n\t\t\t\"manifest\"\t\t\"1\"\n\t\t}\n\t\t\"506971\"\n\t\t{\n\t\t\t\"manifest\"\t\t\"3\"\n\t\t\t\"dlcappid\"\t\t\"506971\"\n\t\t}\n\t\t\"506970\"\n\t\t{\n\t\t\t\"manifest\"\t\t\"2\"\n\t\t\t\"dlcappid\"\t\t\"506970\"\n\t\t}\n\t}\n}\n";
+        let m = parse_app_manifest(Path::new("a.acf"), text).unwrap();
+        assert_eq!(m.installed_dlc, vec![506970, 506971]);
+        let m = parse_app_manifest(Path::new("a.acf"), MANIFEST).unwrap();
+        assert!(m.installed_dlc.is_empty());
     }
 
     #[test]

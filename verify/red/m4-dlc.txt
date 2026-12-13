@@ -1,0 +1,26 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --lib dlc_installed_needs_ownership_and_content && cargo test -q -p hearth-steam --lib installed_dlc_from_manifest
+# defect: crates/hearth-steamclient/src/interfaces.rs:276 edit: game counted as DLC
+# exit: 101
+# digest: 01a5aaf63b32538b
+FAIL  m4-dlc. a planted defect made the check fail at crates/hearth-steamclient/src/interfaces.rs:276: edit: game counted as DLC (exit 101)
+running 1 test
+interfaces::tests::dlc_installed_needs_ownership_and_content --- FAILED
+
+failures:
+
+---- interfaces::tests::dlc_installed_needs_ownership_and_content stdout ----
+
+thread 'interfaces::tests::dlc_installed_needs_ownership_and_content' (523490) panicked at crates/hearth-steamclient/src/interfaces.rs:884:13:
+assertion `left == right` failed
+  left: (1, 0, 0, 1, 0)
+ right: (1, 0, 0, 0, 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    interfaces::tests::dlc_installed_needs_ownership_and_content
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p hearth-steamclient --lib`

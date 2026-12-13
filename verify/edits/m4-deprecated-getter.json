@@ -1,0 +1,14 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "    let fam = name.strip_prefix(\"DEPRECATED_\").unwrap_or(name).strip_prefix(\"Get\")?;",
+  "replace": "    let fam = name.strip_prefix(\"Get\")?;",
+  "why": "old names unknown"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "(n.starts_with(\"GetISteam\") || n.starts_with(\"DEPRECATED_GetISteam\"))",
+  "replace": "n.starts_with(\"GetISteam\")",
+  "why": "old getters left as stubs"
+ }
+]

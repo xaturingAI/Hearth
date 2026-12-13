@@ -1,0 +1,41 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --lib -- ownership_ticket_only_for_launched_app session_round_trips
+# defect: crates/hearth-steamclient/src/interfaces.rs:347 edit: another account's ticket
+# exit: 101
+# digest: b9a3432194306416
+FAIL  m4-ticket. a planted defect made the check fail at crates/hearth-steamclient/src/interfaces.rs:347: edit: another account's ticket (exit 101)
+warning: unused variable: `steam_id`
+   --> crates/hearth-steamclient/src/interfaces.rs:340:43
+    |
+340 | pub fn ticket_parts(t: &[u8], appid: u32, steam_id: u64) -> Option<(u32, u32, u32, u32)> {
+    |                                           ^^^^^^^^ help: if this is intentional, prefix it with an underscore: `_steam_id`
+    |
+    = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+warning: unused variable: `sid`
+   --> crates/hearth-steamclient/src/interfaces.rs:345:9
+    |
+345 |     let sid = u64::from_le_bytes(t.get(8..16)?.try_into().ok()?);
+    |         ^^^ help: if this is intentional, prefix it with an underscore: `_sid`
+
+
+running 2 tests
+interfaces::tests::ownership_ticket_only_for_launched_app --- FAILED
+.
+failures:
+
+---- interfaces::tests::ownership_ticket_only_for_launched_app stdout ----
+
+thread 'interfaces::tests::ownership_ticket_only_for_launched_app' (526295) panicked at crates/hearth-steamclient/src/interfaces.rs:842:17:
+assertion `left == right` failed: Some([50, 0, 0, 0, 4, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 74, 105, 36, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171])
+  left: 178
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    interfaces::tests::ownership_ticket_only_for_launched_app
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 35 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p hearth-steamclient --lib`

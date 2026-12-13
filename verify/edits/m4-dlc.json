@@ -1,0 +1,26 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "s.appid != appid && s.owns(appid) && s.dlc_installed.contains(&appid)",
+  "replace": "s.owns(appid) && s.dlc_installed.contains(&appid) || s.appid == appid",
+  "why": "game counted as DLC"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "s.appid != appid && s.owns(appid) && s.dlc_installed.contains(&appid)",
+  "replace": "s.appid != appid && s.dlc_installed.contains(&appid)",
+  "why": "unowned DLC installed"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "s.appid != appid && s.owns(appid) && s.dlc_installed.contains(&appid)",
+  "replace": "s.appid != appid && s.owns(appid)",
+  "why": "owned but not on disk"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/local.rs",
+  "find": ".filter_map(|d| get_str(d, \"dlcappid\")?.parse().ok()).collect())",
+  "replace": ".filter_map(|d| get_str(d, \"manifest\")?.parse().ok()).collect())",
+  "why": "wrong manifest field"
+ }
+]

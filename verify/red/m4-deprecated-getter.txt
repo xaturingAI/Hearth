@@ -1,0 +1,26 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --lib deprecated_getter_hands_out_its_interface
+# defect: crates/hearth-steamclient/src/interfaces.rs:166 edit: old names unknown
+# exit: 101
+# digest: b944ad79960d6859
+FAIL  m4-deprecated-getter. a planted defect made the check fail at crates/hearth-steamclient/src/interfaces.rs:166: edit: old names unknown (exit 101)
+running 1 test
+interfaces::tests::deprecated_getter_hands_out_its_interface --- FAILED
+
+failures:
+
+---- interfaces::tests::deprecated_getter_hands_out_its_interface stdout ----
+
+thread 'interfaces::tests::deprecated_getter_hands_out_its_interface' (525299) panicked at crates/hearth-steamclient/src/interfaces.rs:860:13:
+assertion `left == right` failed
+  left: None
+ right: Some(26)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    interfaces::tests::deprecated_getter_hands_out_its_interface
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 36 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p hearth-steamclient --lib`

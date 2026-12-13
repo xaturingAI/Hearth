@@ -1,0 +1,32 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "    (sid == steam_id && app == appid).then_some((8, 16, len as u32, (t.len() - len) as u32))",
+  "replace": "    (app == appid).then_some((8, 16, len as u32, (t.len() - len) as u32))",
+  "why": "another account's ticket"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "    if len < 20 || len > t.len() {",
+  "replace": "    if len < 20 {",
+  "why": "length past the end"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "        if buf.is_null() || (len as usize) < t.len() {",
+  "replace": "        if buf.is_null() {",
+  "why": "small buffer overrun"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "            for (p, v) in [(appid_off, app), (sid_off, sid), (sig_off, sig), (sig_len, sigl)] {",
+  "replace": "            for (p, v) in [(appid_off, sid), (sid_off, app), (sig_off, sig), (sig_len, sigl)] {",
+  "why": "offsets swapped"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/session.rs",
+  "find": "    if s.is_empty() || !s.len().is_multiple_of(2) || s.len() / 2 > MAX_TICKET {",
+  "replace": "    if s.is_empty() || !s.len().is_multiple_of(2) {",
+  "why": "no size cap"
+ }
+]

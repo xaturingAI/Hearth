@@ -132,15 +132,19 @@ pub fn plan(db: &mut Database, paths: &Paths, config: &Config, game: &GameRow) -
                     if mode == "steam" {
                         return Ok(Plan::Steam { appid, url: format!("steam://rungameid/{appid}"), install: false });
                     }
-                    // Without the Steam client: plainly, or (a game that uses
-                    // steam_api) on Hearth's own Steam client.
-                    let direct = steam_direct_plan(db, config, game.id, appid, &i.path, &cfg).or_else(|why| {
-                        if db.uses_steam_api(game.id).ok().flatten() != Some(true) {
-                            return Err(why);
-                        }
-                        hearth_client_status(db, appid, &i.path)?;
-                        hearth_client_plan(db, paths, config, game).map_err(|e| format!("{e:#}"))
-                    });
+                    // Without the Steam client: on Hearth's own Steam client,
+                    // as Steam gives every game its client (games without
+                    // steam_api.dll may still carry Steam's DRM wrapper, which
+                    // asks it for the ownership ticket: Morrowind). Plainly
+                    // only when Hearth's client cannot run and the game does
+                    // not use Steam's API.
+                    let direct = hearth_client_status(db, appid, &i.path)
+                        .and_then(|()| hearth_client_plan(db, paths, config, game).map_err(|e| format!("{e:#}")))
+                        .or_else(|hearth_why| {
+                            steam_direct_plan(db, config, game.id, appid, &i.path, &cfg).map_err(|why| {
+                                if db.uses_steam_api(game.id).ok().flatten() == Some(true) { hearth_why } else { why }
+                            })
+                        });
                     match direct {
                         Ok(plan) => Ok(plan),
                         Err(why) if mode == "direct" => Err(anyhow::anyhow!("cannot start {} without Steam: {why}", game.title)),
@@ -277,10 +281,13 @@ pub enum NoSteam {
 
 /// Whether (and how) a Steam game can start without the Steam client.
 pub fn no_steam_status(db: &Database, game_id: i64, appid: u32, install_dir: &Path) -> Result<NoSteam, String> {
-    match direct_status(db, game_id, appid) {
-        Ok(()) => Ok(NoSteam::Plain),
-        Err(_) if db.uses_steam_api(game_id).ok().flatten() == Some(true) => hearth_client_status(db, appid, install_dir).map(|()| NoSteam::HearthClient),
-        Err(why) => Err(why),
+    match hearth_client_status(db, appid, install_dir) {
+        Ok(()) => Ok(NoSteam::HearthClient),
+        Err(hearth_why) => match direct_status(db, game_id, appid) {
+            Ok(()) => Ok(NoSteam::Plain),
+            Err(_) if db.uses_steam_api(game_id).ok().flatten() == Some(true) => Err(hearth_why),
+            Err(why) => Err(why),
+        },
     }
 }
 
@@ -539,10 +546,15 @@ async fn run_inner(
         // Valve's signed ownership ticket, for games whose Steam DRM asks
         // for it (ISteamAppTicket).
         let app_ticket = std::sync::Mutex::new(None);
+        // The game's DLC Valve confirms this account owns (checked live).
+        let dlc = std::sync::Mutex::new(Vec::new());
         let wants_session = target.is_some();
         let check = async {
             let (online, c, ticket) = ensure_owned(paths, secrets, game, appid).await?;
             *app_ticket.lock().unwrap_or_else(|e| e.into_inner()) = ticket;
+            if wants_session && let Some(c) = &c {
+                *dlc.lock().unwrap_or_else(|e| e.into_inner()) = owned_dlc(c, &dlc_of(paths, appid), appid).await;
+            }
             if wants_session && let Some(c) = &c {
                 let n = hearth_steam::library::persona_name(c).await.map_err(|e| tracing::warn!("Steam persona name: {e}")).ok().flatten();
                 *persona_name.lock().unwrap_or_else(|e| e.into_inner()) = n;
@@ -554,6 +566,9 @@ async fn run_inner(
             let install = install.ok_or_else(|| anyhow::anyhow!("{} is not installed", game.title))?;
             let mut s = hearth_session(Ok(online), appid, steam_id(paths)?, &install).ok_or_else(|| anyhow::anyhow!("could not describe this launch for Hearth's Steam client (install path?)"))?;
             // One line per key: a name with a line break is left out.
+            let owned_dlc = std::mem::take(&mut *dlc.lock().unwrap_or_else(|e| e.into_inner()));
+            s.dlc_installed = dlc_installed(paths, appid, &install, &owned_dlc);
+            s.owned.extend(owned_dlc.iter().map(|(d, _)| *d));
             s.app_ticket = app_ticket.lock().unwrap_or_else(|e| e.into_inner()).take().filter(|t| t.len() <= hearth_steamclient::session::MAX_TICKET);
             s.persona_name = persona_name.lock().unwrap_or_else(|e| e.into_inner()).take().filter(|n| !n.contains(['\n', '\r'])).and_then(|n| std::ffi::CString::new(n).ok());
             Ok(s)
@@ -752,6 +767,50 @@ async fn ensure_owned(
     Ok((online, conn.filter(|_| online), ticket))
 }
 
+/// The game's DLC from Steam's app info: (DLC app id, has content on disk
+/// to install). A DLC with no sized depot is a licence only.
+fn dlc_of(paths: &Paths, appid: u32) -> Vec<(u32, bool)> {
+    let Ok(db) = Database::open(&paths.database_file()) else { return Vec::new() };
+    let Some(info) = steam_app_info(&db, appid) else { return Vec::new() };
+    let mut out: Vec<(u32, bool)> = Vec::new();
+    for d in &info.depots {
+        let Some(dlc) = d.dlc_app.filter(|d| *d != 0 && *d != appid) else { continue };
+        let content = d.size.unwrap_or(0) > 0;
+        match out.iter_mut().find(|(a, _)| *a == dlc) {
+            Some(e) => e.1 |= content,
+            None => out.push((dlc, content)),
+        }
+    }
+    out
+}
+
+/// Of `dlc`, what Valve says this account owns right now (one ownership
+/// ticket request per DLC, as for the game). A DLC Valve cannot answer for
+/// is left out: never assumed.
+async fn owned_dlc(conn: &steam_vent::Connection, dlc: &[(u32, bool)], appid: u32) -> Vec<(u32, bool)> {
+    let mut out = Vec::new();
+    for &(d, content) in dlc {
+        match hearth_steam::library::ownership_ticket(conn, d).await {
+            Ok(Some(_)) => out.push((d, content)),
+            Ok(None) => {}
+            Err(e) => tracing::warn!(appid, dlc = d, "DLC ownership check: {e}"),
+        }
+    }
+    tracing::info!(appid, owned = ?out.iter().map(|(d, _)| d).collect::<Vec<_>>(), of = dlc.len(), "DLC owned (Valve)");
+    out
+}
+
+/// Owned DLC that is installed: its depots are in the game's Steam
+/// manifest, or it has no content to install.
+fn dlc_installed(_paths: &Paths, appid: u32, install: &Path, owned: &[(u32, bool)]) -> std::collections::BTreeSet<u32> {
+    let manifest = install.parent().and_then(Path::parent).map(|steamapps| steamapps.join(format!("appmanifest_{appid}.acf")));
+    let on_disk: Vec<u32> = manifest
+        .and_then(|m| std::fs::read_to_string(&m).ok().and_then(|t| hearth_steam::local::parse_app_manifest(&m, &t).ok()))
+        .map(|m| m.installed_dlc)
+        .unwrap_or_default();
+    owned.iter().filter(|(d, content)| !content || on_disk.contains(d)).map(|(d, _)| *d).collect()
+}
+
 /// What Hearth's steamclient may tell the game, once ownership was
 /// allowed: only this app is owned; `online` says whether Valve confirmed
 /// it just now. `None` when ownership was refused (no session, no launch).
@@ -780,6 +839,7 @@ pub fn hearth_session(allowed: Result<bool, String>, appid: u32, steam_id: u64, 
         online,
         persona_name: None,
         app_ticket: None,
+        dlc_installed: Default::default(),
     })
 }
 

@@ -16,7 +16,11 @@
 //! online=1
 //! persona_name=Name
 //! app_ticket=<hex>
+//! dlc_installed=506970,506971
 //! ```
+//!
+//! `owned` may also list the game's DLC that Valve confirmed this launch;
+//! `dlc_installed` (optional) lists DLC whose content is on disk.
 //!
 //! `owned` is the launched app, after Hearth's ownership check: Valve's
 //! ownership ticket came back OK (`online=1`), or Valve could not be
@@ -43,6 +47,7 @@ pub struct Session {
     pub online: bool,
     pub persona_name: Option<CString>,
     pub app_ticket: Option<Vec<u8>>,
+    pub dlc_installed: BTreeSet<u32>,
 }
 
 /// Largest ownership ticket accepted (Valve's are a few hundred bytes).
@@ -86,6 +91,10 @@ impl Session {
         if let Some(n) = &self.persona_name {
             t.push_str(&format!("persona_name={}\n", s(n)));
         }
+        if !self.dlc_installed.is_empty() {
+            let v: Vec<String> = self.dlc_installed.iter().map(u32::to_string).collect();
+            t.push_str(&format!("dlc_installed={}\n", v.join(",")));
+        }
         if let Some(tk) = &self.app_ticket {
             t.push_str(&format!("app_ticket={}\n", hex(tk)));
         }
@@ -96,7 +105,7 @@ impl Session {
     /// required key, or a string with a NUL makes the whole file invalid.
     pub fn parse(text: &str) -> Option<Session> {
         let mut seen = BTreeSet::new();
-        let (mut appid, mut steam_id, mut owned, mut language, mut languages, mut country, mut install_dir, mut build_id, mut online, mut persona_name, mut app_ticket) = (None, None, None, None, None, None, None, None, None, None, None);
+        let (mut appid, mut steam_id, mut owned, mut language, mut languages, mut country, mut install_dir, mut build_id, mut online, mut persona_name, mut app_ticket, mut dlc_installed) = (None, None, None, None, None, None, None, None, None, None, None, None);
         for line in text.lines() {
             if line.is_empty() {
                 continue;
@@ -122,6 +131,13 @@ impl Session {
                 "install_dir" => install_dir = Some(cs(v)?),
                 "persona_name" => persona_name = Some(cs(v)?),
                 "app_ticket" => app_ticket = Some(unhex(v)?),
+                "dlc_installed" => {
+                    let mut set = BTreeSet::new();
+                    for a in v.split(',') {
+                        set.insert(a.parse::<u32>().ok().filter(|a| *a != 0)?);
+                    }
+                    dlc_installed = Some(set);
+                }
                 "build_id" => build_id = Some(v.parse::<i32>().ok()?),
                 "online" => {
                     online = Some(match v {
@@ -145,6 +161,7 @@ impl Session {
             online: online.unwrap_or(false),
             persona_name,
             app_ticket,
+            dlc_installed: dlc_installed.unwrap_or_default(),
         })
     }
 }
@@ -215,6 +232,7 @@ pub fn test_sample() -> Session {
         online: true,
         persona_name: Some(CString::new("Hearth Tester").unwrap()),
         app_ticket: Some(test_ticket(2386250, 76561198000000001)),
+        dlc_installed: [506970].into(),
     }
 }
 
@@ -301,6 +319,7 @@ mod tests {
             install_dir: None,
             persona_name: None,
             app_ticket: None,
+            dlc_installed: BTreeSet::new(),
             owned: BTreeSet::new(),
             ..s.clone()
         };
@@ -323,6 +342,9 @@ mod tests {
             good.replace("country=US", "country=U\0S"),
             format!("{good}persona_name=Again\n"),
             format!("{good}app_ticket=00\n"),
+            good.replace("dlc_installed=506970", "dlc_installed=x"),
+            good.replace("dlc_installed=506970", "dlc_installed=0"),
+            good.replace("dlc_installed=506970", "dlc_installed="),
             good.replace("app_ticket=", "app_ticket=0"),
             good.replace("app_ticket=", "app_ticket=zz"),
             format!("{}app_ticket={}\n", good.lines().filter(|l| !l.starts_with("app_ticket")).map(|l| format!("{l}\n")).collect::<String>(), "00".repeat(MAX_TICKET + 1)),

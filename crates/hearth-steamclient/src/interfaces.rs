@@ -268,9 +268,15 @@ extern "C" fn b_is_app_installed(_this: *mut c_void, appid: u32) -> i8 {
     // Only the running game; anti-cheat runtimes and others: no.
     crate::guard(0, || i8::from(session_static().is_some_and(|s| s.appid == appid && s.owns(appid) && s.install_dir.is_some())))
 }
-extern "C" fn false_for_app(_this: *mut c_void, _appid: u32) -> i8 {
-    0
+/// `BIsDlcInstalled`: Valve confirmed the DLC this launch and its content
+/// is on disk.
+extern "C" fn b_is_dlc_installed(_this: *mut c_void, appid: u32) -> i8 {
+    crate::guard(0, || {
+        answer("ISteamApps::BIsDlcInstalled");
+        i8::from(appid != 0 && session_static().is_some_and(|s| s.appid != appid && s.owns(appid) && s.dlc_installed.contains(&appid)))
+    })
 }
+
 extern "C" fn get_game_language(_this: *mut c_void) -> *const c_char {
     crate::guard(std::ptr::null(), || session_str(|s| s.language.as_ptr()))
 }
@@ -437,7 +443,7 @@ pub fn implemented(family: &str, name: &str, sig: &str) -> Option<Slot> {
         ("ISteamApps", "BIsSubscribed", "int8_t()") => slot!(b_is_subscribed as I8, I8),
         ("ISteamApps", "BIsSubscribedApp", "int8_t(uint32_t)") => slot!(b_is_subscribed_app as extern "C" fn(*mut c_void, u32) -> i8, extern "C" fn(*mut c_void, u32) -> i8),
         ("ISteamApps", "BIsAppInstalled", "int8_t(uint32_t)") => slot!(b_is_app_installed as extern "C" fn(*mut c_void, u32) -> i8, extern "C" fn(*mut c_void, u32) -> i8),
-        ("ISteamApps", "BIsDlcInstalled", "int8_t(uint32_t)") => slot!(false_for_app as extern "C" fn(*mut c_void, u32) -> i8, extern "C" fn(*mut c_void, u32) -> i8),
+        ("ISteamApps", "BIsDlcInstalled", "int8_t(uint32_t)") => slot!(b_is_dlc_installed as extern "C" fn(*mut c_void, u32) -> i8, extern "C" fn(*mut c_void, u32) -> i8),
         ("ISteamApps", "BIsLowViolence" | "BIsCybercafe" | "BIsVACBanned" | "BIsSubscribedFromFreeWeekend" | "BIsSubscribedFromFamilySharing", "int8_t()") => slot!(false_i8 as I8, I8),
         ("ISteamApps", "GetCurrentGameLanguage", "const char *()") => {
             slot!(get_game_language as Str, Str)
@@ -862,6 +868,23 @@ mod tests {
             assert!(!um.is_null());
             assert_eq!(um, object_for("STEAMUNIFIEDMESSAGES_INTERFACE_VERSION001"));
             assert!(unsafe { get(client, 1, 1, c"SteamUtils009".as_ptr()) }.is_null(), "another family");
+        });
+    }
+
+    /// dlc-installed: a DLC is installed only if Valve confirmed it this
+    /// launch (owned) and its content is on disk; the game itself is not DLC.
+    #[test]
+    fn dlc_installed_needs_ownership_and_content() {
+        crate::with_log(|_| {
+            let mut s = crate::session::test_sample();
+            s.owned = [2386250, 506970, 506971].into();
+            s.dlc_installed = [506970, 999].into();
+            *crate::session::TEST_SESSION.lock().unwrap() = Some(s);
+            let t = std::ptr::null_mut();
+            assert_eq!((b_is_dlc_installed(t, 506970), b_is_dlc_installed(t, 506971), b_is_dlc_installed(t, 999), b_is_dlc_installed(t, 2386250), b_is_dlc_installed(t, 0)), (1, 0, 0, 0, 0));
+            assert_eq!(b_is_subscribed_app(t, 506971), 1);
+            *crate::session::TEST_SESSION.lock().unwrap() = None;
+            assert_eq!(b_is_dlc_installed(t, 506970), 0);
         });
     }
 }
