@@ -138,7 +138,7 @@ pub fn plan(db: &mut Database, paths: &Paths, config: &Config, game: &GameRow) -
                     // asks it for the ownership ticket: Morrowind). Plainly
                     // only when Hearth's client cannot run and the game does
                     // not use Steam's API.
-                    let direct = hearth_client_status(db, appid, &i.path)
+                    let direct = hearth_client_status(db, appid, &i.path, mode == "direct")
                         .and_then(|()| hearth_client_plan(db, paths, config, game).map_err(|e| format!("{e:#}")))
                         .or_else(|hearth_why| {
                             steam_direct_plan(db, config, game.id, appid, &i.path, &cfg).map_err(|why| {
@@ -281,7 +281,8 @@ pub enum NoSteam {
 
 /// Whether (and how) a Steam game can start without the Steam client.
 pub fn no_steam_status(db: &Database, game_id: i64, appid: u32, install_dir: &Path) -> Result<NoSteam, String> {
-    match hearth_client_status(db, appid, install_dir) {
+    let chosen = db.launch_config(game_id).ok().and_then(|c| c.steam_mode).as_deref() == Some("direct");
+    match hearth_client_status(db, appid, install_dir, chosen) {
         Ok(()) => Ok(NoSteam::HearthClient),
         Err(hearth_why) => match direct_status(db, game_id, appid) {
             Ok(()) => Ok(NoSteam::Plain),
@@ -315,10 +316,13 @@ pub fn has_anti_cheat(install_dir: &Path) -> bool {
     false
 }
 
-/// What a launch on Hearth's own Steam client needs.
-pub fn hearth_client_status(db: &Database, appid: u32, install_dir: &Path) -> Result<(), String> {
-    if has_anti_cheat(install_dir) {
-        return Err("it ships anti-cheat, which needs Valve's Steam client".into());
+/// What a launch on Hearth's own Steam client needs. A game with
+/// anti-cheat runs on it only when the user chose "Through Hearth" for that
+/// game (`chosen`): the account risk is the user's decision, never
+/// automatic.
+pub fn hearth_client_status(db: &Database, appid: u32, install_dir: &Path, chosen: bool) -> Result<(), String> {
+    if !chosen && has_anti_cheat(install_dir) {
+        return Err("it ships anti-cheat: it starts through Steam unless you choose \"Through Hearth\" for this game".into());
     }
     direct_basics(db, appid)?;
     if !steamclient_library().is_file() {
