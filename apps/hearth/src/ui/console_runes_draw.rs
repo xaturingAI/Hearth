@@ -622,6 +622,29 @@ impl Scene<'_> {
             align_y: Vertical::Top,
             shaping: Shaping::Advanced,
         });
+        // What the page holds, honestly: built rows against stubs, under a
+        // small ink ornament.
+        let lines = (rune.flavor.chars().count() as f32 * 21.0 * 0.43 / (LEFT_W - 88.0)).ceil().max(1.0);
+        let oy = y + lines * 21.0 * 1.4 + 26.0;
+        let ink_line = Stroke::default().with_color(a(p.ink_accent, 0.55 * k)).with_width(1.2);
+        self.mesh_stroke(f, &Path::line(Point::new(x, oy), Point::new(x + 40.0, oy)), ink_line);
+        self.mesh_stroke(f, &Path::line(Point::new(x + 56.0, oy), Point::new(x + 96.0, oy)), ink_line);
+        let d = Path::new(|b| {
+            b.move_to(Point::new(x + 48.0, oy - 5.0));
+            b.line_to(Point::new(x + 53.0, oy));
+            b.line_to(Point::new(x + 48.0, oy + 5.0));
+            b.line_to(Point::new(x + 43.0, oy));
+            b.close();
+        });
+        self.mesh_fill(f, &d, a(p.ink_accent, 0.7 * k));
+        let built = rune.rows.iter().filter(|r| !matches!(r.bind, super::Bind::Todo(_))).count();
+        let todo = rune.rows.len() - built;
+        let summary = match (built, todo) {
+            (b, 0) => format!("All {b} settings on this page work."),
+            (0, t) => format!("Nothing here works yet: {t} settings still to come."),
+            (b, t) => format!("{b} of {} settings work · {t} still to come", b + t),
+        };
+        self.text(f, summary, Point::new(x, oy + 16.0), 13.0, INTER, a(p.ink_soft, 0.85 * k), TextAlign::Left, Vertical::Top);
         self.text(f, format!("Page {} of {} · {} / {} turn the page", i + 1, RUNES.len(), self.btn(Btn::Lb), self.btn(Btn::Rb)), Point::new(x, BOOK.y + BOOK.height - 40.0), 13.0, INTER, a(p.ink_soft, alpha * 0.85), TextAlign::Left, Vertical::Bottom);
 
         // Right page: rows, or a picker.
@@ -868,7 +891,7 @@ impl Scene<'_> {
         } else {
             match self.r.view {
                 View::Circle => vec![(Btn::A, "Open"), (Btn::B, "Back"), (Btn::Y, "Toggle glow"), (Btn::Ls, "Spin the circle")],
-                View::Book => vec![(Btn::A, "Choose"), (Btn::B, "Back"), (Btn::Y, "Toggle glow"), (Btn::Lb, "Turn the page")],
+                View::Book => vec![(Btn::A, "Choose"), (Btn::B, "Back"), (Btn::Y, "Toggle glow"), (Btn::Pages, "Turn the page")],
             }
         };
         let mid = top + 30.0;
@@ -926,6 +949,9 @@ impl Scene<'_> {
 
     /// The button's name in the words of the input in use.
     fn btn(&self, b: Btn) -> String {
+        if b == Btn::Pages {
+            return format!("{} {}", self.btn(Btn::Lb), self.btn(Btn::Rb));
+        }
         let s = match (self.con.last_input, b) {
             (None, Btn::X) => "M",
             (Some(PadKind::PlayStation), Btn::X) => "□",
@@ -955,6 +981,7 @@ impl Scene<'_> {
             (Some(_), Btn::Ls) => "LS",
             (Some(_), Btn::Lb) => "LB",
             (Some(_), Btn::Rb) => "RB",
+            (_, Btn::Pages) => "",
         };
         s.to_owned()
     }
@@ -1004,11 +1031,13 @@ impl Scene<'_> {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Btn {
     A,
     B,
     X,
+    /// The page-turn pair (LB/RB).
+    Pages,
     Y,
     Ls,
     Lb,
