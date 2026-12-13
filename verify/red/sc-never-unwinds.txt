@@ -1,9 +1,9 @@
 # made by 100x verify mutate
 # command: cargo test -q -p hearth-steamclient --lib every_export_is_guarded
-# defect: crates/hearth-steamclient/src/lib.rs:252 edit: BGetCallback unguarded
+# defect: crates/hearth-steamclient/src/lib.rs:273 edit: BGetCallback unguarded
 # exit: 101
-# digest: d9c860559899ec4c
-FAIL  sc-never-unwinds. a planted defect made the check fail at crates/hearth-steamclient/src/lib.rs:252: edit: BGetCallback unguarded (exit 101)
+# digest: 23a8b6a70b7682bb
+FAIL  sc-never-unwinds. a planted defect made the check fail at crates/hearth-steamclient/src/lib.rs:273: edit: BGetCallback unguarded (exit 101)
 running 1 test
 thread caused non-unwinding panic. aborting.
 error: test failed, to rerun pass `-p hearth-steamclient --lib`

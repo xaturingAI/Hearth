@@ -15,4 +15,4 @@ The automatic edits read JavaScript and TypeScript. --edits takes a list of edit
 every defect
   killed    crates/hearth-steamclient/src/home.rs:88  edit: gone entries keep links. exit 101
   killed    crates/hearth-steamclient/src/home.rs:87  edit: other links removed. exit 101
-  killed    crates/hearth-steamclient/src/home.rs:127  edit: stale link kept. exit 101
+  killed    crates/hearth-steamclient/src/home.rs:125  edit: stale link kept. exit 101

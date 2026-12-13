@@ -1,0 +1,14 @@
+[
+ {
+  "file": "apps/hearth/src/launch.rs",
+  "find": "    if !md.is_dir() || md.uid() != me || md.mode() & 0o077 != 0 {",
+  "replace": "    if !md.is_dir() || md.uid() != me || md.mode() & 0o007 != 0 {",
+  "why": "group access allowed"
+ },
+ {
+  "file": "apps/hearth/src/launch.rs",
+  "find": "    let md = std::fs::symlink_metadata(dir)",
+  "replace": "    let md = std::fs::metadata(dir)",
+  "why": "links followed"
+ }
+]

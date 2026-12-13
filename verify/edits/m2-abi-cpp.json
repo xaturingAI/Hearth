@@ -1,0 +1,32 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/stubs.rs",
+  "find": "        unsafe { std::ptr::write_bytes(ret.cast::<u8>(), 0, N) };",
+  "replace": "        unsafe { std::ptr::write_bytes(ret.cast::<u8>(), 0, N / 2) };",
+  "why": "struct half filled"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stubs.rs",
+  "find": "    Pair(0, 0)\n",
+  "replace": "    Pair(0, 1)\n",
+  "why": "pair leaves RDX set"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stubs.rs",
+  "find": "    hit(I, S);\n    0.0\n",
+  "replace": "    hit(I, S);\n    1.0\n",
+  "why": "float stub returns 1"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "        session_static().map_or(0, |s| s.steam_id)",
+  "replace": "        session_static().map_or(0, |s| s.steam_id ^ 1)",
+  "why": "wrong SteamID by value"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/generated.rs",
+  "find": "version: \"STEAMHTMLSURFACE_INTERFACE_VERSION_005\", methods: &[\n        Method { name: \"~destructor (complete)\", ret: Int, sig: \"void()\" },\n        Method { name: \"~destructor (deleting)\", ret: Int, sig: \"void()\" },\n",
+  "replace": "version: \"STEAMHTMLSURFACE_INTERFACE_VERSION_005\", methods: &[\n        Method { name: \"~destructor (complete)\", ret: Int, sig: \"void()\" },\n",
+  "why": "one destructor slot missing"
+ }
+]

@@ -7,8 +7,8 @@
  },
  {
   "file": "crates/hearth-steamclient/src/lib.rs",
-  "find": "        unsafe { record_c(\"CreateInterface\", version) };",
-  "replace": "        let _ = version;",
+  "find": "        record(\"CreateInterface\", name.as_deref());\n",
+  "replace": "",
   "why": "CreateInterface not logged"
  },
  {

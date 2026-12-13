@@ -1,0 +1,35 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --lib every_stub_names_itself
+# defect: crates/hearth-steamclient/src/stubs.rs:31 edit: logs the wrong method
+# exit: 101
+# digest: 9788e8fa12b5017c
+FAIL  m2-stub-identity. a planted defect made the check fail at crates/hearth-steamclient/src/stubs.rs:31: edit: logs the wrong method (exit 101)
+warning: unused variable: `s`
+  --> crates/hearth-steamclient/src/stubs.rs:27:18
+   |
+27 | fn hit(i: usize, s: usize) {
+   |                  ^ help: if this is intentional, prefix it with an underscore: `_s`
+   |
+   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default
+
+
+running 1 test
+interfaces::tests::every_stub_names_itself --- FAILED
+
+failures:
+
+---- interfaces::tests::every_stub_names_itself stdout ----
+
+thread 'interfaces::tests::every_stub_names_itself' (271822) panicked at crates/hearth-steamclient/src/interfaces.rs:466:13:
+assertion `left == right` failed
+  left: 212
+ right: 6467
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    interfaces::tests::every_stub_names_itself
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.34s
+
+error: test failed, to rerun pass `-p hearth-steamclient --lib`

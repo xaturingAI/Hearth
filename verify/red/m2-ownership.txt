@@ -1,0 +1,26 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --lib ownership_answers_come_only_from_the_session
+# defect: crates/hearth-steamclient/src/interfaces.rs:205 edit: BIsSubscribed yes whenever launched
+# exit: 101
+# digest: 62d8807f43a1be07
+FAIL  m2-ownership. a planted defect made the check fail at crates/hearth-steamclient/src/interfaces.rs:205: edit: BIsSubscribed yes whenever launched (exit 101)
+running 1 test
+interfaces::tests::ownership_answers_come_only_from_the_session --- FAILED
+
+failures:
+
+---- interfaces::tests::ownership_answers_come_only_from_the_session stdout ----
+
+thread 'interfaces::tests::ownership_answers_come_only_from_the_session' (275520) panicked at crates/hearth-steamclient/src/interfaces.rs:616:13:
+assertion `left == right` failed
+  left: (1, 0, 0)
+ right: (0, 0, 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    interfaces::tests::ownership_answers_come_only_from_the_session
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p hearth-steamclient --lib`

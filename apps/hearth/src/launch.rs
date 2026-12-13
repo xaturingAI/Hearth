@@ -345,8 +345,22 @@ pub fn steamclient_library() -> PathBuf {
 /// mirrors the real home with links, so inside it would loop), in
 /// `$XDG_RUNTIME_DIR` (per user, cleared at logout; rebuilt every launch).
 pub fn steamclient_home() -> anyhow::Result<PathBuf> {
-    let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|p| p.is_dir()).ok_or_else(|| anyhow::anyhow!("XDG_RUNTIME_DIR is not set; Hearth's Steam client needs it for the game's home"))?;
+    let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).ok_or_else(|| anyhow::anyhow!("XDG_RUNTIME_DIR is not set; Hearth's Steam client needs it for the game's home"))?;
+    private_dir(&run)?;
     Ok(run.join("hearth-steamclient-home"))
+}
+
+/// `dir` is a real folder (not a link) owned by this user that nobody
+/// else can read or write: the session file and game home live in it.
+pub fn private_dir(dir: &Path) -> anyhow::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let md = std::fs::symlink_metadata(dir).map_err(|e| anyhow::anyhow!("{}: {e}", dir.display()))?;
+    // SAFETY: geteuid has no preconditions.
+    let me = unsafe { libc::geteuid() };
+    if !md.is_dir() || md.uid() != me || md.mode() & 0o077 != 0 {
+        anyhow::bail!("{} must be a private folder of this user (mode 700) for Hearth's Steam client", dir.display());
+    }
+    Ok(())
 }
 
 /// Milestone 1 of `docs/steam-client-plan.md` (test launches only): a
@@ -378,8 +392,12 @@ pub fn hearth_client_plan(db: &mut Database, _paths: &Paths, config: &Config, ga
 
     let log = log_file(game.id).with_file_name(format!("steamclient-{appid}.log"));
     let _ = std::fs::remove_file(&log);
-    spec.env.retain(|(k, _)| k != "UMU_ID" && k != "HOME" && k != "HEARTH_STEAMCLIENT_LOG");
+    spec.env.retain(|(k, _)| !matches!(k.as_str(), "UMU_ID" | "HOME" | "HEARTH_STEAMCLIENT_LOG" | "HEARTH_STEAMCLIENT_SESSION"));
     spec.env.push(("HOME".into(), home.to_string_lossy().into_owned()));
+    // Written by `run` after Valve's ownership check, removed at exit.
+    let session = steamclient_home()?.with_file_name(format!("hearth-steamclient-{appid}.session"));
+    let _ = std::fs::remove_file(&session);
+    spec.env.push(("HEARTH_STEAMCLIENT_SESSION".into(), session.to_string_lossy().into_owned()));
     spec.env.push(("HEARTH_STEAMCLIENT_LOG".into(), log.to_string_lossy().into_owned()));
     Ok(plan)
 }
@@ -410,9 +428,63 @@ async fn run_inner(
     plan: Plan,
     events: &UnboundedSender<Event>,
 ) -> anyhow::Result<()> {
-    if let Plan::Process { steam_appid: Some(appid), .. } = &plan {
-        ensure_owned(paths, secrets, game, *appid).await?;
+    // Hearth's own steamclient: the session file it reads, written only
+    // after the ownership check passed, removed when the game ends.
+    // Hearth's own steamclient reads the session file; it is written only
+    // after the ownership check passed and removed however the launch ends
+    // (the guard's Drop), except a hard kill of Hearth itself.
+    let mut _session = None;
+    if let Plan::Process { steam_appid: Some(appid), spec, .. } = &plan {
+        let target = spec.env.iter().find(|(k, _)| k == "HEARTH_STEAMCLIENT_SESSION").map(|(_, p)| PathBuf::from(p));
+        let install = game.install.as_ref().map(|i| i.path.clone());
+        let appid = *appid;
+        _session = owned_then_session(ensure_owned(paths, secrets, game, appid), target.as_deref(), |online| {
+            let install = install.ok_or_else(|| anyhow::anyhow!("{} is not installed", game.title))?;
+            hearth_session(Ok(online), appid, steam_id(paths)?, &install).ok_or_else(|| anyhow::anyhow!("could not describe this launch for Hearth's Steam client (install path?)"))
+        })
+        .await?;
     }
+    run_plan(paths, game, plan, events).await
+}
+
+/// The ownership check first; only if it passes, and only when the launch
+/// uses Hearth's steamclient (`target`), the session file.
+async fn owned_then_session(
+    check: impl std::future::Future<Output = anyhow::Result<bool>>,
+    target: Option<&Path>,
+    make: impl FnOnce(bool) -> anyhow::Result<hearth_steamclient::session::Session>,
+) -> anyhow::Result<Option<SessionFile>> {
+    let online = check.await?;
+    let Some(target) = target else { return Ok(None) };
+    let s = make(online)?;
+    Ok(Some(SessionFile::write(target, &s)?))
+}
+
+/// A written session file; dropping it removes the file.
+pub struct SessionFile(PathBuf);
+
+impl SessionFile {
+    /// Writes the file (mode 0600, replacing an old one); a failed write
+    /// leaves no file behind.
+    pub fn write(path: &Path, s: &hearth_steamclient::session::Session) -> std::io::Result<SessionFile> {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let _ = std::fs::remove_file(path);
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+        let guard = SessionFile(path.to_path_buf());
+        f.write_all(s.to_text().as_bytes())?;
+        f.sync_all()?;
+        Ok(guard)
+    }
+}
+
+impl Drop for SessionFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+async fn run_plan(paths: &Paths, game: &GameRow, plan: Plan, events: &UnboundedSender<Event>) -> anyhow::Result<()> {
     if let Some(dir) = shader_dir(game, &plan) {
         precompile_shaders(game.id, &dir, events).await;
     }
@@ -494,17 +566,63 @@ pub fn ownership_allows(cached: bool, live: Result<bool, String>) -> Result<(), 
     }
 }
 
+/// Valve's ownership check before a launch without the Steam client.
+/// Ok(true): Valve confirmed it just now; Ok(false): Valve could not be
+/// reached and the last library sync listed it (Steam's offline mode).
 async fn ensure_owned(
     paths: &Paths,
     secrets: &Arc<dyn SecretStore>,
     game: &GameRow,
     appid: u32,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<bool> {
     let live = live_ownership(paths, secrets, appid).await;
     if let Err(e) = &live {
         tracing::debug!(appid, "live ownership check unavailable: {e}");
     }
-    ownership_allows(game.owned, live).map_err(|e| anyhow::anyhow!("{}: {e}", game.title))
+    let online = matches!(live, Ok(true));
+    ownership_allows(game.owned, live).map_err(|e| anyhow::anyhow!("{}: {e}", game.title))?;
+    Ok(online)
+}
+
+/// What Hearth's steamclient may tell the game, once ownership was
+/// allowed: only this app is owned; `online` says whether Valve confirmed
+/// it just now. `None` when ownership was refused (no session, no launch).
+pub fn hearth_session(allowed: Result<bool, String>, appid: u32, steam_id: u64, install_dir: &Path) -> Option<hearth_steamclient::session::Session> {
+    let online = allowed.ok()?;
+    // One line per key: a path with a line break (or NUL) cannot be written
+    // safely, and an empty one means no install.
+    let dir = install_dir.to_str()?;
+    if dir.is_empty() || dir.contains(['\n', '\r', '\0']) {
+        return None;
+    }
+    let c = |s: &str| std::ffi::CString::new(s).ok();
+    let (lang, country) = {
+        let (_, country) = crate::epic::locale();
+        ("english".to_owned(), country)
+    };
+    Some(hearth_steamclient::session::Session {
+        appid,
+        steam_id,
+        owned: [appid].into(),
+        language: c(&lang)?,
+        languages: c(&lang)?,
+        country: c(&country)?,
+        install_dir: Some(c(dir)?),
+        build_id: 0,
+        online,
+    })
+}
+
+
+/// The signed-in Steam account's SteamID64.
+fn steam_id(paths: &Paths) -> anyhow::Result<u64> {
+    let db = Database::open(&paths.database_file())?;
+    let a = db
+        .accounts(ProviderId::Steam)?
+        .into_iter()
+        .find(|a| a.state == AuthState::SignedIn)
+        .ok_or_else(|| anyhow::anyhow!("not signed in to Steam"))?;
+    Ok(a.account_id.parse()?)
 }
 
 /// Asks Steam for the app's ownership ticket. `Err` means Steam could not
@@ -778,6 +896,91 @@ pub fn stop(pgid: i32, prefix: Option<&Path>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// hearth-session: a session exists only when ownership was allowed;
+    /// it owns exactly the launched app; `online` is passed through.
+    #[test]
+    fn session_only_after_ownership() {
+        let dir = std::path::Path::new("/games/Lonely");
+        assert!(hearth_session(Err("Steam says this account does not own it".into()), 2386250, 76561198000000001, dir).is_none());
+        let on = hearth_session(Ok(true), 2386250, 76561198000000001, dir).unwrap();
+        assert_eq!(on.owned.iter().copied().collect::<Vec<_>>(), [2386250]);
+        assert!(on.owns(2386250) && !on.owns(440));
+        assert!(on.online);
+        assert_eq!((on.appid, on.steam_id), (2386250, 76561198000000001));
+        assert_eq!(on.install_dir.as_ref().unwrap().to_str().unwrap(), "/games/Lonely");
+        let off = hearth_session(Ok(false), 2386250, 76561198000000001, dir).unwrap();
+        assert!(!off.online && off.owns(2386250));
+        // The file Hearth writes reads back the same and holds no secrets.
+        let text = on.to_text();
+        assert_eq!(hearth_steamclient::session::Session::parse(&text), Some(on));
+        assert!(!text.contains("token") && !text.contains("password"));
+    }
+
+    /// The session file is private (0600), replaces an old one, and is
+    /// removed when its guard goes (also on early returns and panics).
+    #[test]
+    fn session_file_is_private_and_removed() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("x.session");
+        std::fs::write(&p, "old").unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let s = hearth_session(Ok(true), 10, 20, std::path::Path::new("/g")).unwrap();
+        {
+            let _g = SessionFile::write(&p, &s).unwrap();
+            assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(std::fs::read_to_string(&p).unwrap(), s.to_text());
+        }
+        assert!(!p.exists(), "guard dropped: file must be gone");
+        let r = std::panic::catch_unwind(|| {
+            let _g = SessionFile::write(&p, &s).unwrap();
+            panic!("game launch failed");
+        });
+        assert!(r.is_err());
+        assert!(!p.exists(), "file left after a panic");
+        // Unusable paths: no session.
+        for bad in ["", "/g/a\nowned=440", "/g/a\rb"] {
+            assert!(hearth_session(Ok(true), 10, 20, std::path::Path::new(bad)).is_none(), "{bad:?}");
+        }
+    }
+
+    /// The check runs first; a refusal writes nothing; no target, no file.
+    #[test]
+    fn ownership_check_before_any_session_file() {
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("y.session");
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let make = |online| Ok(hearth_session(Ok(online), 10, 20, std::path::Path::new("/g")).unwrap());
+        let refused = rt.block_on(owned_then_session(async { anyhow::bail!("not owned") }, Some(&p), make));
+        assert!(refused.is_err());
+        assert!(!p.exists(), "a refusal wrote a session");
+        let none = rt.block_on(owned_then_session(async { Ok(true) }, None, make)).unwrap();
+        assert!(none.is_none());
+        let made = rt.block_on(owned_then_session(async { Ok(false) }, Some(&p), make)).unwrap().unwrap();
+        let text = std::fs::read_to_string(&p).unwrap();
+        assert!(text.contains("online=0\n") && text.contains("owned=10\n"), "{text}");
+        drop(made);
+        assert!(!p.exists());
+    }
+
+    /// The folder for session files must be private to this user.
+    #[test]
+    fn runtime_dir_must_be_private() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        std::fs::set_permissions(d.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(private_dir(d.path()).is_ok());
+        for mode in [0o750, 0o705, 0o777, 0o1777] {
+            std::fs::set_permissions(d.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+            assert!(private_dir(d.path()).is_err(), "{mode:o}");
+        }
+        std::fs::set_permissions(d.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+        let link = d.path().join("l");
+        std::os::unix::fs::symlink(d.path(), &link).unwrap();
+        assert!(private_dir(&link).is_err());
+        assert!(private_dir(&d.path().join("missing")).is_err());
+    }
 
     fn steam_game(path: &str) -> GameRow {
         GameRow {

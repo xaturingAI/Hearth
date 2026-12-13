@@ -1,0 +1,27 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --lib -- load_refuses_unsafe_files acceptable_needs_own_private_small_regular_file
+# defect: crates/hearth-steamclient/src/session.rs:135 edit: links followed
+# exit: 101
+# digest: e61aed9abcc22f3a
+FAIL  m2-session-load. a planted defect made the check fail at crates/hearth-steamclient/src/session.rs:135: edit: links followed (exit 101)
+running 2 tests
+. 1/2
+session::tests::load_refuses_unsafe_files --- FAILED
+
+failures:
+
+---- session::tests::load_refuses_unsafe_files stdout ----
+
+thread 'session::tests::load_refuses_unsafe_files' (340287) panicked at crates/hearth-steamclient/src/session.rs:216:9:
+assertion `left == right` failed
+  left: Some(Session { appid: 2386250, steam_id: 76561198000000001, owned: {2386250}, language: "english", languages: "english,french", country: "US", install_dir: Some("/games/It gets so lonely here"), build_id: 42, online: true })
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    session::tests::load_refuses_unsafe_files
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 17 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p hearth-steamclient --lib`

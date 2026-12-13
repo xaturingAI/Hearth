@@ -1,0 +1,20 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "    if !family.is_empty() && crate::generated::IFACES[i].family != family {",
+  "replace": "    if false && crate::generated::IFACES[i].family != family {",
+  "why": "getter hands out any family"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "    GETTER_FAMILIES.iter().position(|f| !f.is_empty() && *f == fam)",
+  "replace": "    GETTER_FAMILIES.iter().position(|f| f.is_empty() || *f == fam)",
+  "why": "every getter generic"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "        get_checked(\"ISteamUtils\", 0, pipe, v.as_deref())",
+  "replace": "        get_checked(\"\", 0, pipe, v.as_deref())",
+  "why": "GetISteamUtils hands out anything"
+ }
+]

@@ -1,9 +1,9 @@
 # made by 100x verify mutate
 # command: cargo test -q -p hearth-steamclient --lib concurrent_lines_stay_whole
-# defect: crates/hearth-steamclient/src/lib.rs:215 edit: two writes per line
+# defect: crates/hearth-steamclient/src/lib.rs:229 edit: two writes per line
 # exit: 101
-# digest: 34f41da3916cca57
-FAIL  sc-lines-whole. a planted defect made the check fail at crates/hearth-steamclient/src/lib.rs:215: edit: two writes per line (exit 101)
+# digest: 8a62ef53a909ca54
+FAIL  sc-lines-whole. a planted defect made the check fail at crates/hearth-steamclient/src/lib.rs:229: edit: two writes per line (exit 101)
 running 1 test
 tests::concurrent_lines_stay_whole --- FAILED
 
@@ -11,7 +11,7 @@ failures:
 
 ---- tests::concurrent_lines_stay_whole stdout ----
 
-thread 'tests::concurrent_lines_stay_whole' (200764) panicked at crates/hearth-steamclient/src/lib.rs:449:13:
+thread 'tests::concurrent_lines_stay_whole' (267181) panicked at crates/hearth-steamclient/src/lib.rs:523:13:
 a line was glued or cut
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -19,6 +19,6 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     tests::concurrent_lines_stay_whole
 
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 10 filtered out; finished in 0.01s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.01s
 
 error: test failed, to rerun pass `-p hearth-steamclient --lib`

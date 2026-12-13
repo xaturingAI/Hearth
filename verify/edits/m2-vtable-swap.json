@@ -1,0 +1,26 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "n, s) if n.starts_with(\"GetISteam\") && s.ends_with(GET_UP) && s.starts_with(\"void \") => return",
+  "replace": "n, s) if n.starts_with(\"GetISteam\") && s.starts_with(\"void \") => return",
+  "why": "GetISteam with any args gets the 3-arg method"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "(\"ISteamApps\", \"GetAppOwner\", \"CSteamID()\") | (\"ISteamUser\", \"GetSteamID\", \"CSteamID()\")",
+  "replace": "(_, \"GetAppOwner\", \"CSteamID()\") | (_, \"GetSteamID\", \"CSteamID()\")",
+  "why": "game-server GetSteamID answered as the user"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "(\"ISteamApps\", \"GetAppInstallDir\", \"uint32_t(uint32_t, char *, uint32_t)\") => {",
+  "replace": "(\"ISteamApps\", \"GetAppInstallDir\", _) => {",
+  "why": "old GetAppInstallDir signature swapped in"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": ".unwrap_or(crate::generated::STUBS[i][s]))",
+  "replace": ".unwrap_or(crate::generated::STUBS[i][0]))",
+  "why": "wrong stub in a slot"
+ }
+]

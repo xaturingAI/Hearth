@@ -13,8 +13,8 @@ Edits are single and come from a fixed list, so a defect that needs two is not m
 The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
 
 every defect
-  killed    crates/hearth-steamclient/src/lib.rs:252  edit: BGetCallback unguarded. exit 101
-  killed    crates/hearth-steamclient/src/lib.rs:316  edit: ReleaseThreadLocalMemory unguarded. exit 101
-  killed    crates/hearth-steamclient/src/lib.rs:241  edit: CreateInterface panics outside guard. exit 101
-  killed    crates/hearth-steamclient/src/lib.rs:52  edit: guard rethrows. exit 101
-  killed    crates/hearth-steamclient/src/lib.rs:237  edit: return code only set inside guard. exit 101
+  killed    crates/hearth-steamclient/src/lib.rs:273  edit: BGetCallback unguarded. exit 101
+  killed    crates/hearth-steamclient/src/lib.rs:339  edit: ReleaseThreadLocalMemory unguarded. exit 101
+  killed    crates/hearth-steamclient/src/lib.rs:256  edit: CreateInterface panics outside guard. exit 101
+  killed    crates/hearth-steamclient/src/lib.rs:64  edit: guard rethrows. exit 101
+  killed    crates/hearth-steamclient/src/lib.rs:252  edit: return code only set inside guard. exit 101

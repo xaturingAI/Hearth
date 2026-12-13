@@ -1,0 +1,26 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --lib objects_and_create_interface
+# defect: crates/hearth-steamclient/src/lib.rs:262 edit: IFACE_OK with no object
+# exit: 101
+# digest: 6fcda685a3ca139a
+FAIL  m2-objects. a planted defect made the check fail at crates/hearth-steamclient/src/lib.rs:262: edit: IFACE_OK with no object (exit 101)
+running 1 test
+interfaces::tests::objects_and_create_interface --- FAILED
+
+failures:
+
+---- interfaces::tests::objects_and_create_interface stdout ----
+
+thread 'interfaces::tests::objects_and_create_interface' (274361) panicked at crates/hearth-steamclient/src/interfaces.rs:539:13:
+assertion `left == right` failed
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    interfaces::tests::objects_and_create_interface
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p hearth-steamclient --lib`

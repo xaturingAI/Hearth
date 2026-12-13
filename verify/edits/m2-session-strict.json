@@ -1,0 +1,44 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/session.rs",
+  "find": "\"appid\" => appid = Some(v.parse::<u32>().ok().filter(|a| *a != 0)?),",
+  "replace": "\"appid\" => appid = Some(v.parse::<u32>().ok()?),",
+  "why": "appid 0 accepted"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/session.rs",
+  "find": "set.insert(a.parse::<u32>().ok().filter(|a| *a != 0)?);",
+  "replace": "set.insert(a.parse::<u32>().ok()?);",
+  "why": "owned 0 accepted"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/session.rs",
+  "find": "                _ => return None,\n            }\n        }\n        Some(Session",
+  "replace": "                _ => {}\n            }\n        }\n        Some(Session",
+  "why": "unknown keys accepted"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/session.rs",
+  "find": "            if !seen.insert(k) {\n                return None;\n            }\n",
+  "replace": "            seen.insert(k);\n",
+  "why": "duplicate keys accepted"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/session.rs",
+  "find": "                        _ => return None,\n                    })",
+  "replace": "                        _ => false,\n                    })",
+  "why": "bad online accepted"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/session.rs",
+  "find": "            country: country?,",
+  "replace": "            country: country.unwrap_or_default(),",
+  "why": "country optional"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/session.rs",
+  "find": "            let (k, v) = line.split_once('=')?;",
+  "replace": "            let Some((k, v)) = line.split_once('=') else { continue };",
+  "why": "garbage lines skipped"
+ }
+]

@@ -1,0 +1,28 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --test abi
+# defect: crates/hearth-steamclient/src/stubs.rs:71 edit: struct half filled
+# exit: 101
+# digest: 3592cb2926bfd001
+FAIL  m2-abi-cpp. a planted defect made the check fail at crates/hearth-steamclient/src/stubs.rs:71: edit: struct half filled (exit 101)
+running 1 test
+cpp_caller_agrees_with_hearth --- FAILED
+
+failures:
+
+---- cpp_caller_agrees_with_hearth stdout ----
+
+thread 'cpp_caller_agrees_with_hearth' (333507) panicked at crates/hearth-steamclient/tests/abi.rs:58:5:
+abi failed:
+FAIL <project>/crates/hearth-steamclient/tests/abi/abi.cpp:84: motion not zero
+FAIL <project>/crates/hearth-steamclient/tests/abi/abi.cpp:89: ip not zero
+2 failure(s)
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    cpp_caller_agrees_with_hearth
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.71s
+
+error: test failed, to rerun pass `-p hearth-steamclient --test abi`

@@ -1,0 +1,44 @@
+[
+ {
+  "file": "apps/hearth/src/launch.rs",
+  "find": "    let online = allowed.ok()?;",
+  "replace": "    let online = allowed.unwrap_or(false);",
+  "why": "session after a refusal"
+ },
+ {
+  "file": "apps/hearth/src/launch.rs",
+  "find": "        owned: [appid].into(),\n        language",
+  "replace": "        owned: [appid, 440].into(),\n        language",
+  "why": "extra app owned"
+ },
+ {
+  "file": "apps/hearth/src/launch.rs",
+  "find": "        build_id: 0,\n        online,\n    })",
+  "replace": "        build_id: 0,\n        online: true,\n    })",
+  "why": "offline reported online"
+ },
+ {
+  "file": "apps/hearth/src/launch.rs",
+  "find": ".write(true).create_new(true).mode(0o600).open(path)?;",
+  "replace": ".write(true).create_new(true).mode(0o644).open(path)?;",
+  "why": "session file readable by others"
+ },
+ {
+  "file": "apps/hearth/src/launch.rs",
+  "find": "impl Drop for SessionFile {\n    fn drop(&mut self) {\n        let _ = std::fs::remove_file(&self.0);",
+  "replace": "impl Drop for SessionFile {\n    fn drop(&mut self) {\n        let _ = &self.0;",
+  "why": "file not removed"
+ },
+ {
+  "file": "apps/hearth/src/launch.rs",
+  "find": "    let online = check.await?;\n    let Some(target) = target else { return Ok(None) };\n    let s = make(online)?;",
+  "replace": "    let Some(target) = target else { return Ok(None) };\n    let s = make(true)?;\n    let _w = SessionFile::write(target, &s);\n    std::mem::forget(_w);\n    let online = check.await?;\n    let s = make(online)?;",
+  "why": "written before the check"
+ },
+ {
+  "file": "apps/hearth/src/launch.rs",
+  "find": "    if dir.is_empty() || dir.contains(['\\n', '\\r', '\\0']) {",
+  "replace": "    if dir.is_empty() {",
+  "why": "line break in path accepted"
+ }
+]

@@ -1,0 +1,22 @@
+$ cargo test -q -p hearth --bin hearth -- session_ ownership_check
+mutate m2-hearth-session
+files apps/hearth/src/launch.rs
+planted 7 edits from the list you wrote.
+killed    7. The check failed on a planted defect.
+survived  0. The check passed with the defect in place.
+invalid   0. The edit left code that does not parse, so it was not run.
+score     7 of 7 caught of the defects that ran, 100%.
+
+What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
+A count is about the defects planted and says nothing about the ones that were not.
+Edits are single and come from a fixed list, so a defect that needs two is not measured.
+The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
+
+every defect
+  killed    apps/hearth/src/launch.rs:591  edit: session after a refusal. exit 101
+  killed    apps/hearth/src/launch.rs:606  edit: extra app owned. exit 101
+  killed    apps/hearth/src/launch.rs:611  edit: offline reported online. exit 101
+  killed    apps/hearth/src/launch.rs:473  edit: session file readable by others. exit 101
+  killed    apps/hearth/src/launch.rs:481  edit: file not removed. exit 101
+  killed    apps/hearth/src/launch.rs:457  edit: written before the check. exit 101
+  killed    apps/hearth/src/launch.rs:595  edit: line break in path accepted. exit 101

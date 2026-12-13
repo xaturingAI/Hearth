@@ -1,0 +1,38 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/session.rs",
+  "find": ".custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)",
+  "replace": ".custom_flags(libc::O_NONBLOCK)",
+  "why": "links followed"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/session.rs",
+  "find": "is_file && uid == me && ",
+  "replace": "is_file && ",
+  "why": "other owners trusted"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/session.rs",
+  "find": "mode & 0o077 == 0",
+  "replace": "mode & 0o007 == 0",
+  "why": "group-readable trusted"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/session.rs",
+  "find": "len <= MAX_BYTES\n",
+  "replace": "len <= MAX_BYTES * 1024\n",
+  "why": "huge files read"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/session.rs",
+  "find": "    is_file && uid",
+  "replace": "    uid",
+  "why": "FIFO read (would block)"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/session.rs",
+  "find": "    if !acceptable(md.file_type().is_file(), md.uid(), md.mode(), md.len(), me) {",
+  "replace": "    if false {",
+  "why": "rule not applied"
+ }
+]

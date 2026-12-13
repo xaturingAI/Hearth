@@ -1,0 +1,26 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/lib.rs",
+  "find": "        if !obj.is_null() && !return_code.is_null() {",
+  "replace": "        if !return_code.is_null() {",
+  "why": "IFACE_OK with no object"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/lib.rs",
+  "find": "        name.is_some_and(|n| interfaces::index_of(&n).is_some())",
+  "replace": "        name.is_some()",
+  "why": "every name known"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "    crate::generated::IFACES.iter().position(|i| i.version == version)",
+  "replace": "    crate::generated::IFACES.iter().position(|i| i.version.starts_with(version) || version.starts_with(i.version))",
+  "why": "loose version match"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "    let addr = *map.entry(i).or_insert_with(|| {",
+  "replace": "    map.remove(&i);\n    let addr = *map.entry(i).or_insert_with(|| {",
+  "why": "new object every call"
+ }
+]

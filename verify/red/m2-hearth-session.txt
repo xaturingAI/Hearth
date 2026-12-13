@@ -1,0 +1,25 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth --bin hearth -- session_ ownership_check
+# defect: apps/hearth/src/launch.rs:591 edit: session after a refusal
+# exit: 101
+# digest: 898beecedf5a6438
+FAIL  m2-hearth-session. a planted defect made the check fail at apps/hearth/src/launch.rs:591: edit: session after a refusal (exit 101)
+running 3 tests
+launch::tests::session_only_after_ownership --- FAILED
+..
+failures:
+
+---- launch::tests::session_only_after_ownership stdout ----
+
+thread 'launch::tests::session_only_after_ownership' (319935) panicked at apps/hearth/src/launch.rs:905:9:
+assertion failed: hearth_session(Err("Steam says this account does not own it".into()), 2386250,
+        76561198000000001, dir).is_none()
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    launch::tests::session_only_after_ownership
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 30 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p hearth --bin hearth`

@@ -1,0 +1,68 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "        i8::from(session_static().is_some_and(|s| s.owns(s.appid)))",
+  "replace": "        i8::from(session_static().is_some())",
+  "why": "BIsSubscribed yes whenever launched"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "        answer(\"ISteamApps::BIsSubscribedApp\");\n        i8::from(owns(appid))",
+  "replace": "        answer(\"ISteamApps::BIsSubscribedApp\");\n        i8::from(appid != 0)",
+  "why": "BIsSubscribedApp yes for any app"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "    session_static().is_some_and(|s| s.owns(appid))",
+  "replace": "    session_static().is_some_and(|s| s.appid == appid)",
+  "why": "running app counted as owned"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/session.rs",
+  "find": "        appid != 0 && self.owned.contains(&appid)",
+  "replace": "        self.owned.contains(&appid) || appid == self.appid",
+  "why": "session owns its own app regardless"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "s.appid == appid && s.owns(appid) && s.install_dir.is_some()",
+  "replace": "s.appid == appid && s.install_dir.is_some()",
+  "why": "installed though not owned"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "        let Some(s) = session_static().filter(|s| s.appid == appid && s.owns(appid)) else {",
+  "replace": "        let Some(s) = session_static().filter(|s| s.appid == appid) else {",
+  "why": "install dir though not owned"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "        if pipe == 1 && session_static().is_some() { 1 } else { 0 }",
+  "replace": "        if pipe == 1 { 1 } else { 0 }",
+  "why": "user without a session"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "    if pipe != 1 || !(user == 0 || user == 1) {",
+  "replace": "    if pipe != 1 && user == 7 {",
+  "why": "interfaces for any pipe/user"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "        session_static().map_or(0, |s| s.steam_id)",
+  "replace": "        session_static().map_or(76561197960265728, |s| s.steam_id)",
+  "why": "made-up SteamID without a session"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "        if buf.is_null() || (len as usize) < bytes.len() {",
+  "replace": "        if buf.is_null() || (len as usize) < bytes.len() - 1 {",
+  "why": "buffer overrun by one"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "extern \"C\" fn b_logged_on(_this: *mut c_void) -> i8 {\n    crate::guard(0, || 0)",
+  "replace": "extern \"C\" fn b_logged_on(_this: *mut c_void) -> i8 {\n    crate::guard(0, || i8::from(session_static().is_some()))",
+  "why": "logged on without a live connection"
+ }
+]

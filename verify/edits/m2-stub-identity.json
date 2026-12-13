@@ -1,0 +1,38 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/stubs.rs",
+  "find": "crate::record(\"Call\", Some(&format!(\"{}::{}\", iface.version, iface.methods[s].name)));",
+  "replace": "crate::record(\"Call\", Some(&format!(\"{}::{}\", iface.version, iface.methods[0].name)));",
+  "why": "logs the wrong method"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stubs.rs",
+  "find": "        unsafe { std::ptr::write_bytes(ret.cast::<u8>(), 0, N) };",
+  "replace": "        unsafe { std::ptr::write_bytes(ret.cast::<u8>(), 0, N + 1) };",
+  "why": "struct overfilled by one"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stubs.rs",
+  "find": "        unsafe { std::ptr::write_bytes(ret.cast::<u8>(), 0, N) };",
+  "replace": "        let _ = N;",
+  "why": "struct not filled"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stubs.rs",
+  "find": "    hit(I, S);\n    0.0\n",
+  "replace": "    hit(I, S);\n    1.0\n",
+  "why": "float stub returns 1"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stubs.rs",
+  "find": "    Pair(0, 0)\n",
+  "replace": "    Pair(0, 1)\n",
+  "why": "pair stub leaves RDX set"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stubs.rs",
+  "find": "crate::record(\"Call\", Some(&format!(\"{}::{}\", iface.version, iface.methods[s].name)));",
+  "replace": "crate::record(\"Call\", Some(&format!(\"{}::{}\", iface.family, iface.methods[s].name)));",
+  "why": "logs family instead of version"
+ }
+]

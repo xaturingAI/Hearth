@@ -135,3 +135,81 @@ the interface list seen (migration then).
 - DDLC Plus: Steam app info lists no Windows launch entry (not tested).
 - 100x: 8 properties (`verify/ledger.tsv` sc-*, sh-*), all hold;
   22 hand-planted defects caught after closing 2 gaps.
+
+## M2 result (2026-12-12)
+
+- Every interface in Proton's headers: 212 versions, 6571 vtable slots
+  generated from `steam_api` declarations (`gen/gen_interfaces.py`, header
+  sha in `gen/header.sha256`), destructors as two slots, per-interface slot
+  counts checked against an independent awk count. Each slot not answered
+  logs `<version>::<method>` once and returns nothing of its exact kind
+  (RAX, XMM0, RAX:RDX or N zero bytes through the hidden pointer).
+- Real answers: ISteamClient (pipe, user, every `GetISteam*` getter only
+  for its own family, user 0 or 1), ISteamUtils (app id, language,
+  country, universe, time), ISteamApps (`BIsSubscribed*`/`BIsAppInstalled`
+  only for the launched app Valve confirmed, install dir, build id),
+  ISteamUser (SteamID, HSteamUser; `BLoggedOn` false until M3's link).
+- The session file: written by Hearth (0600, `$XDG_RUNTIME_DIR`, private
+  dir checked) only after Valve's ownership ticket; removed when the game
+  ends; the library reads only a private regular file of this user.
+- A C++ caller (clang++) checks every return kind and the slots after a
+  virtual destructor through real virtual calls.
+- Live, Steam closed: It gets so lonely here, Bring Me that Shawarma,
+  FINAL FANTASY VIII, Audiosurf and others start and run on Hearth's
+  client; they next ask for `RequestCurrentStats` (M3) and FF8 for
+  `GetAppOwnershipTicketData` (M5).
+- Moved to M3: Valve showing the account as playing (needs the live link).
+  Open: DLC ownership (`BIsDlcInstalled` says no), small-buffer
+  `GetAppInstallDir`.
+- 100x: 22 properties hold (`verify/ledger.tsv`), every planted defect
+  caught (5 rows needed stronger tests first); judge round answered in
+  `.100x/loops/steam-m2/answers.md`.
+
+## M3 plan (2026-12-12): live link, callbacks, stats and achievements
+
+What real games asked for in M2 (logs, Steam closed): *It gets so lonely
+here* and *Bring Me that Shawarma* call
+`STEAMUSERSTATS_INTERFACE_VERSION012::RequestCurrentStats` and then wait
+for `UserStatsReceived_t`; Audiosurf asks for `SteamFriends015`.
+
+- **Live link** (Hearth side, `apps/hearth/src/steamlink.rs`). While a game
+  runs on Hearth's client, the launching Hearth keeps its one Steam
+  connection and serves a Unix socket `$XDG_RUNTIME_DIR/hearth-steamclient-
+  <appid>.sock` (private runtime dir, socket 0600, peer must be the same
+  uid). Path in `HEARTH_STEAMCLIENT_LINK`. One request line, one answer
+  block, same escaped text format as the log. Hearth sends
+  `CMsgClientGamesPlayed` (this app) when the game starts and an empty one
+  when it ends, so Valve shows the account playing it (the M2 item).
+- **Callbacks** (`.so`, `callbacks.rs`). A FIFO of (callback id, bytes in
+  the Linux x86-64 layout from Proton's `steamclient_structs_generated.h`).
+  `Steam_BGetCallback` shows the front entry (pointer stays valid until
+  `Steam_FreeLastCallback` pops it); call results keep their bytes for
+  `Steam_GetAPICallResult` / `ISteamUtils::GetAPICallResult` and announce
+  themselves with `SteamAPICallCompleted_t` (703).
+- **Stats and achievements** (Valve's messages, `hearth-steam/src/stats.rs`):
+  `CMsgClientGetUserStats` (818) → response (819) with the binary-KeyValues
+  schema, stat values and achievement unlock times; `CMsgClientStoreUserStats2`
+  (5466) → `CMsgClientStoreUserStatsResponse` (821). Achievements are bits
+  of their achievement-block stat; Hearth sends the parsed table to the
+  game's client, which answers `GetStat`/`GetAchievement*`/`GetNumAchievements`/
+  `GetAchievementName`/`GetAchievementDisplayAttribute`, keeps `Set*`/
+  `Clear*` local and sends only changed stats on `StoreStats`.
+  `RequestCurrentStats` (and 013's automatic fetch) queue
+  `UserStatsReceived_t` (1101); `StoreStats` queues `UserStatsStored_t`
+  (1102) and `UserAchievementStored_t` (1103) for each new unlock.
+  Game calls never block: link requests run on one worker thread.
+- **Honest limits.** Only the signed-in account's own stats for the
+  launched app (game id = session appid; settor = settee = own SteamID).
+  No link or Valve offline → `UserStatsReceived_t` with
+  `k_EResultNoConnection` (3), nothing invented. `BLoggedOn` is true only
+  while the link says Hearth is connected to Valve.
+- **Rich presence** (after stats): `SetRichPresence`/`ClearRichPresence`
+  → `CMsgClientRichPresenceUpload`.
+
+Proof: properties for the KeyValues schema parser, bit ↔ achievement
+mapping, change set for a store, callback FIFO/pointer lifetime, link
+protocol round trip and peer check, Linux struct sizes/offsets checked by
+the C++ ABI test; planted defects; a judge; live: *It gets so lonely here*
+with Steam closed receives its real stats (`UserStatsReceived_t` eResult 1),
+reads achievements, and Valve shows the account playing it. No test run
+forces an achievement unlock on the real account.

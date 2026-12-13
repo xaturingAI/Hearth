@@ -25,7 +25,12 @@
 //! Every exported function runs inside [`guard`]: a panic must never unwind
 //! into the bridge or the game (a test makes each one panic on purpose).
 
+#[rustfmt::skip]
+pub mod generated;
 pub mod home;
+pub mod interfaces;
+pub mod session;
+pub mod stubs;
 
 use std::collections::HashSet;
 use std::ffi::{CStr, c_char, c_int, c_void};
@@ -34,8 +39,16 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// What the log calls each exported function.
-pub const FUNCTIONS: [&str; 7] = [
+pub const FUNCTIONS: [&str; 11] = [
     "CreateInterface",
+    // A stub method was called: `<version>::<method>`.
+    "Call",
+    // Hearth answered for real: `<family>::<method>`.
+    "Answer",
+    // A game asked ISteamClient for an interface: its version.
+    "Get",
+    // Hearth refused a request: what and why (`<version> pipe=<n> user=<n>`).
+    "Refused",
     "Steam_BGetCallback",
     "Steam_FreeLastCallback",
     "Steam_GetAPICallResult",
@@ -44,7 +57,8 @@ pub const FUNCTIONS: [&str; 7] = [
     "Steam_ReleaseThreadLocalMemory",
 ];
 
-/// Valve's interface-factory return code for "not created".
+/// Valve's interface-factory return codes.
+pub const IFACE_OK: c_int = 0;
 pub const IFACE_FAILED: c_int = 1;
 
 /// Runs `f`; if it panics, returns `fallback` instead of unwinding.
@@ -58,7 +72,7 @@ pub fn guard<T>(fallback: T, f: impl FnOnce() -> T) -> T {
 static PANIC_INSIDE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[inline]
-fn test_panic_point() {
+pub(crate) fn test_panic_point() {
     #[cfg(test)]
     if PANIC_INSIDE.load(std::sync::atomic::Ordering::SeqCst) {
         panic!("test: panic inside an exported function");
@@ -162,7 +176,7 @@ pub fn interfaces_seen<'a>(lines: impl IntoIterator<Item = &'a str>) -> Vec<Stri
     let mut out: Vec<String> = Vec::new();
     for l in lines {
         if let Some((f, Some(a))) = parse_line(l)
-            && matches!(f.as_str(), "CreateInterface" | "Steam_IsKnownInterface" | "Steam_NotifyMissingInterface")
+            && matches!(f.as_str(), "CreateInterface" | "Get" | "Steam_IsKnownInterface" | "Steam_NotifyMissingInterface")
             && !out.contains(&a)
         {
             out.push(a);
@@ -188,7 +202,9 @@ fn log_path() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("HEARTH_STEAMCLIENT_LOG") {
         return Some(PathBuf::from(p));
     }
-    let state = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
+    let state = std::env::var_os("XDG_STATE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/state")))?;
     Some(state.join("hearth").join("steamclient.log"))
 }
 
@@ -199,7 +215,7 @@ static SEEN: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 /// Appends one line for a call, once per process and line (best effort:
 /// logging never fails a call). One `write` per line, so lines from
 /// several processes appending to the same file never run together.
-fn record(function: &str, arg: Option<&str>) {
+pub(crate) fn record(function: &str, arg: Option<&str>) {
     let line = format_line(function, arg);
     {
         let Ok(mut seen) = SEEN.lock() else { return };
@@ -226,8 +242,9 @@ unsafe fn record_c(function: &str, p: *const c_char) {
     record(function, a.as_deref());
 }
 
-/// `void *CreateInterface(const char *version, int *return_code)`.
-/// Milestone 1: no interface yet.
+/// `void *CreateInterface(const char *version, int *return_code)`: the
+/// object for a known interface version (return code IFACE_OK), null and
+/// IFACE_FAILED for anything else.
 ///
 /// # Safety
 /// `version` is null or a C string; `return_code` is null or writable.
@@ -241,8 +258,14 @@ pub unsafe extern "C" fn CreateInterface(version: *const c_char, return_code: *m
     guard(std::ptr::null_mut(), || {
         test_panic_point();
         // SAFETY: the bridge passes an interface name or null.
-        unsafe { record_c("CreateInterface", version) };
-        std::ptr::null_mut()
+        let name = unsafe { c_text(version) };
+        record("CreateInterface", name.as_deref());
+        let obj = name.map_or(std::ptr::null_mut(), |n| interfaces::object_for(&n));
+        if !obj.is_null() && !return_code.is_null() {
+            // SAFETY: non-null return_code points at an int the caller owns.
+            unsafe { *return_code = IFACE_OK };
+        }
+        obj
     })
 }
 
@@ -282,7 +305,8 @@ pub unsafe extern "C" fn Steam_GetAPICallResult(_pipe: i32, _call: u64, _buf: *m
     })
 }
 
-/// `bool Steam_IsKnownInterface(const char *version)`: none known yet.
+/// `bool Steam_IsKnownInterface(const char *version)`: any version in the
+/// generated tables.
 ///
 /// # Safety
 /// `version` is null or a C string.
@@ -291,8 +315,9 @@ pub unsafe extern "C" fn Steam_IsKnownInterface(version: *const c_char) -> bool 
     guard(false, || {
         test_panic_point();
         // SAFETY: as above.
-        unsafe { record_c("Steam_IsKnownInterface", version) };
-        false
+        let name = unsafe { c_text(version) };
+        record("Steam_IsKnownInterface", name.as_deref());
+        name.is_some_and(|n| interfaces::index_of(&n).is_some())
     })
 }
 
@@ -316,34 +341,40 @@ pub extern "C" fn Steam_ReleaseThreadLocalMemory(_thread_exit: u8) {
     guard((), test_panic_point)
 }
 
+/// Tests that touch the log, the session or the panic hook run one at a
+/// time, each with a fresh log.
+#[cfg(test)]
+pub(crate) static SERIAL: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
+pub(crate) fn with_log<T>(f: impl FnOnce(&std::path::Path) -> T) -> T {
+    let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("sc.log");
+    *TEST_LOG.lock().unwrap() = Some(log.clone());
+    if let Ok(mut s) = SEEN.lock() {
+        *s = None;
+    }
+    *session::TEST_SESSION.lock().unwrap() = None;
+    stubs::reset_logged();
+    let r = f(&log);
+    *TEST_LOG.lock().unwrap() = None;
+    *session::TEST_SESSION.lock().unwrap() = None;
+    r
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::ffi::CString;
 
-    /// Tests that touch the log or the panic hook run one at a time.
-    static SERIAL: Mutex<()> = Mutex::new(());
-
-    fn with_log<T>(f: impl FnOnce(&std::path::Path) -> T) -> T {
-        let _one = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = tempfile::tempdir().unwrap();
-        let log = dir.path().join("sc.log");
-        *TEST_LOG.lock().unwrap() = Some(log.clone());
-        if let Ok(mut s) = SEEN.lock() {
-            *s = None;
-        }
-        let r = f(&log);
-        *TEST_LOG.lock().unwrap() = None;
-        r
-    }
-
-    /// P1 "answers nothing": null for every kind of input, return code
-    /// set to IFACE_FAILED when given, every other export answers nothing,
-    /// and each distinct call is logged once.
+    /// P1 "unknown names get nothing": null for every name no SDK has,
+    /// return code IFACE_FAILED when given, callbacks/results answer
+    /// nothing, and each distinct call is logged once.
     #[test]
     fn create_interface_answers_nothing_and_logs() {
         with_log(|log| {
-            let names: Vec<CString> = ["SteamClient020", "", "-", "with space"].into_iter().map(|s| CString::new(s).unwrap()).collect();
+            let names: Vec<CString> = ["SteamClient999", "", "-", "with space"].into_iter().map(|s| CString::new(s).unwrap()).collect();
             let odd = CString::new(vec![0x53u8, 0xFF, 0x41]).unwrap();
             let mut inputs: Vec<*const c_char> = names.iter().map(|c| c.as_ptr()).collect();
             inputs.push(odd.as_ptr());
@@ -366,14 +397,29 @@ mod tests {
             assert!(!Steam_FreeLastCallback(1));
             // SAFETY: valid C strings.
             assert!(!unsafe { Steam_IsKnownInterface(names[0].as_ptr()) });
+            let known = CString::new("SteamUtils009").unwrap();
+            assert!(unsafe { Steam_IsKnownInterface(known.as_ptr()) });
             unsafe { Steam_NotifyMissingInterface(1, names[3].as_ptr()) };
             Steam_ReleaseThreadLocalMemory(0xFE);
             let text = std::fs::read_to_string(log).unwrap();
             let parsed: Vec<_> = text.lines().map(|l| parse_line(l).expect(l)).collect();
             let args: Vec<Option<&str>> = parsed.iter().map(|(_, a)| a.as_deref()).collect();
-            assert_eq!(args, [Some("SteamClient020"), Some(""), Some("-"), Some("with space"), Some("S\\xffA"), None, Some("SteamClient020"), Some("with space")]);
+            assert_eq!(
+                args,
+                [
+                    Some("SteamClient999"),
+                    Some(""),
+                    Some("-"),
+                    Some("with space"),
+                    Some("S\\xffA"),
+                    None,
+                    Some("SteamClient999"),
+                    Some("SteamUtils009"),
+                    Some("with space")
+                ]
+            );
             let fns: Vec<&str> = parsed.iter().map(|(f, _)| f.as_str()).collect();
-            assert_eq!(fns[5..], ["CreateInterface", "Steam_IsKnownInterface", "Steam_NotifyMissingInterface"]);
+            assert_eq!(fns[5..], ["CreateInterface", "Steam_IsKnownInterface", "Steam_IsKnownInterface", "Steam_NotifyMissingInterface"]);
         });
     }
 
@@ -388,6 +434,10 @@ mod tests {
             std::panic::set_hook(Box::new(|_| {}));
             let name = CString::new("SteamClient017").unwrap();
             let r = std::panic::catch_unwind(|| {
+                // Stubs and real methods guard their bodies too.
+                let i = interfaces::index_of("SteamUtils009").unwrap();
+                let f: extern "C" fn() -> u64 = unsafe { std::mem::transmute(crate::generated::STUBS[i][0].0) };
+                assert_eq!(f(), 0);
                 let mut rc: c_int = -7;
                 // SAFETY: valid C string; writable out parameters.
                 assert!(unsafe { CreateInterface(name.as_ptr(), &mut rc) }.is_null());
@@ -414,8 +464,25 @@ mod tests {
     #[test]
     fn log_lines_round_trip() {
         let samples = [
-            "SteamClient020", "", "-", " ", "a b", "\\", "\\e", "x\ny", "x\r\ny", "\t", "\\s", "-x", "STEAMAPPS_INTERFACE_VERSION008", "ü",
-            "a\u{1b}b", "a\u{85}b", "a\u{2028}b", "\u{7f}", "\\u{41};",
+            "SteamClient020",
+            "",
+            "-",
+            " ",
+            "a b",
+            "\\",
+            "\\e",
+            "x\ny",
+            "x\r\ny",
+            "\t",
+            "\\s",
+            "-x",
+            "STEAMAPPS_INTERFACE_VERSION008",
+            "ü",
+            "a\u{1b}b",
+            "a\u{85}b",
+            "a\u{2028}b",
+            "\u{7f}",
+            "\\u{41};",
         ];
         for f in FUNCTIONS {
             for s in samples {
@@ -425,7 +492,17 @@ mod tests {
             }
             assert_eq!(parse_line(&format_line(f, None)), Some((f.to_owned(), None)));
         }
-        for bad in ["", "CreateInterface", "Nope x", "CreateInterface a b", "CreateInterface \\q", "CreateInterface x\\", "CreateInterface \\u{zz};", "CreateInterface \\u{41}", "CreateInterface a\u{1b}"] {
+        for bad in [
+            "",
+            "CreateInterface",
+            "Nope x",
+            "CreateInterface a b",
+            "CreateInterface \\q",
+            "CreateInterface x\\",
+            "CreateInterface \\u{zz};",
+            "CreateInterface \\u{41}",
+            "CreateInterface a\u{1b}",
+        ] {
             assert_eq!(parse_line(bad), None, "{bad:?}");
         }
     }
@@ -461,7 +538,12 @@ mod tests {
             format_line("CreateInterface", Some("SteamClient020")),
             format_line("CreateInterface", None),
             format_line("Steam_NotifyMissingInterface", Some("SteamUtils010")),
+            format_line("Get", Some("STEAMAPPS_INTERFACE_VERSION008")),
+            format_line("Call", Some("SteamUtils010::GetAppID")),
         ];
-        assert_eq!(interfaces_seen(lines.iter().map(String::as_str)), ["SteamClient020", "SteamUser021", "SteamUtils010"]);
+        assert_eq!(
+            interfaces_seen(lines.iter().map(String::as_str)),
+            ["SteamClient020", "SteamUser021", "SteamUtils010", "STEAMAPPS_INTERFACE_VERSION008"]
+        );
     }
 }

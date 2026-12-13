@@ -99,3 +99,250 @@ ts	id	event	commit	hash	note	result
 2026-12-12T21:04:10Z	sh-skips-replaced	sync	3b2823b	acdcf8e064d52149	judge steam-m1 fixes: home outside real home, resolved paths, skip replaced entries, one write per line, once-per-process logging, every export panic-tested	holds
 2026-12-12T21:04:10Z	sh-concurrent	run	3b2823b	acdcf8e064d52149	exit 0, 0.3 s	holds
 2026-12-12T21:04:10Z	sh-concurrent	sync	3b2823b	acdcf8e064d52149	judge steam-m1 fixes: home outside real home, resolved paths, skip replaced entries, one write per line, once-per-process logging, every export panic-tested	holds
+2026-12-12T21:25:01Z	m2-tables-match	add	060f551	5c3e0d8222050fe6	The generated tables are Proton's: 212 interfaces, 6539 methods, unique versions, one stub per method, and SteamClient017 / SteamUtils009 / STEAMAPPS_INTERFACE_VERSION008 in Proton's exact order and return kinds	unchecked
+2026-12-12T21:25:01Z	m2-stub-identity	add	060f551	5b5d3f8da1d86584	Each of the 6539 stubs logs exactly its own <version>::<method> and returns nothing of its kind (0 in RAX, 0.0 in XMM0, 0:0 in RAX:RDX, or the hidden return pointer)	unchecked
+2026-12-12T21:25:02Z	m2-vtable-swap	add	060f551	8ff5156e3f4ad33c	A vtable slot holds Hearth's real method only for an exact family + method name + signature match; every other slot holds its own stub	unchecked
+2026-12-12T21:25:02Z	m2-objects	add	060f551	8e910edefc51d2b9	object_for/CreateInterface give one stable object per known version, null and IFACE_FAILED for unknown versions, IFACE_OK only with an object; Steam_IsKnownInterface is true only for known versions	unchecked
+2026-12-12T21:25:02Z	m2-ownership	add	060f551	ed6c4cbdc2bc79db	Ownership answers (BIsSubscribed, BIsSubscribedApp, BIsAppInstalled, GetAppInstallDir, ConnectToGlobalUser, interfaces per pipe/user, GetSteamID, BLoggedOn) say yes only for what this launch's session lists as confirmed by Valve: no session, wrong app, app 0, unconfirmed app, wrong pipe/user, anti-cheat runtimes, offline -> no; install dir never overruns the buffer	unchecked
+2026-12-12T21:25:03Z	m2-session-strict	add	060f551	fe420ccee2758dc2	A session file is read only if every line is a known key=value once, appid/steam_id/owned ids are non-zero numbers, required keys are present and online is 0 or 1; anything else means no session	unchecked
+2026-12-12T21:25:03Z	m2-hearth-session	add	060f551	121979dfa926b7a0	Hearth writes a session only after ownership was allowed, owning exactly the launched app, with online true only when Valve confirmed it live, to a 0600 file with no secrets	unchecked
+2026-12-12T21:25:22Z	m2-tables-match	mutate	060f551	5c3e0d8222050fe6	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/m2-tables-match.txt	killed 3 of 3
+2026-12-12T21:25:54Z	m2-stub-identity	mutate	060f551	5b5d3f8da1d86584	killed 5, survived 0, invalid 0. 5 planted. Report in verify/mutation/m2-stub-identity.txt	killed 5 of 5
+2026-12-12T21:26:15Z	m2-vtable-swap	mutate	060f551	8ff5156e3f4ad33c	killed 4, survived 0, invalid 0. 4 planted. Report in verify/mutation/m2-vtable-swap.txt	killed 4 of 4
+2026-12-12T21:26:35Z	m2-objects	mutate	060f551	8e910edefc51d2b9	killed 2, survived 2, invalid 0. 4 planted. Report in verify/mutation/m2-objects.txt	killed 2 of 4
+2026-12-12T21:27:12Z	m2-ownership	mutate	060f551	ed6c4cbdc2bc79db	killed 9, survived 2, invalid 0. 11 planted. Report in verify/mutation/m2-ownership.txt	killed 9 of 11
+2026-12-12T21:27:40Z	m2-session-strict	mutate	060f551	fe420ccee2758dc2	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/m2-session-strict.txt	killed 7 of 7
+2026-12-12T21:34:41Z	m2-hearth-session	mutate	060f551	121979dfa926b7a0	killed 4, survived 0, invalid 0. 4 planted. Report in verify/mutation/m2-hearth-session.txt	killed 4 of 4
+2026-12-12T21:35:27Z	m2-objects	mutate	060f551	65eae78af9aa1899	killed 4, survived 0, invalid 0. 4 planted. Report in verify/mutation/m2-objects.txt	killed 4 of 4
+2026-12-12T21:36:05Z	m2-ownership	mutate	060f551	31809ac9d2dda140	killed 11, survived 0, invalid 0. 11 planted. Report in verify/mutation/m2-ownership.txt	killed 11 of 11
+2026-12-12T21:36:33Z	sc-answers-nothing	amend	060f551	3c2bb448aadb023d	was {"property":"Milestone 1 steamclient.so answers nothing: CreateInterface returns null for null, empty, '-', spaced and non-UTF-8 names and sets the return code to IFACE_FAILED when given one, API call results are marked failed, every other export answers nothing, and each distinct call is logged once per process","covers":"crates/hearth-steamclient/src/lib.rs","command":"cargo test -q -p hearth-steamclient --lib create_interface_answers_nothing_and_logs","level":"sampled"} evidence: M2: CreateInterface now returns objects for known versions; this row covers unknown names	unchecked
+2026-12-12T21:36:34Z	sc-interface-summary	amend	060f551	3c2bb448aadb023d	was {"property":"interfaces_seen lists each interface named by CreateInterface, Steam_IsKnownInterface or Steam_NotifyMissingInterface exactly once, in first-seen order, ignoring other calls and broken lines","covers":"crates/hearth-steamclient/src/lib.rs","command":"cargo test -q -p hearth-steamclient --lib interface_summary","level":"sampled"} evidence: M2: Get lines (interfaces asked through ISteamClient) count as interfaces	unchecked
+2026-12-12T21:36:34Z	sc-answers-nothing	run	060f551	3c2bb448aadb023d	exit 0, 3 s	holds
+2026-12-12T21:36:37Z	sc-answers-nothing	sync	060f551	3c2bb448aadb023d	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:36:38Z	sc-never-unwinds	run	060f551	3c2bb448aadb023d	exit 0, 0.4 s	holds
+2026-12-12T21:36:38Z	sc-never-unwinds	sync	060f551	3c2bb448aadb023d	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:36:39Z	sc-log-roundtrip	run	060f551	3c2bb448aadb023d	exit 0, 0.3 s	holds
+2026-12-12T21:36:39Z	sc-log-roundtrip	sync	060f551	3c2bb448aadb023d	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:36:39Z	sc-interface-summary	run	060f551	3c2bb448aadb023d	exit 0, 0.3 s	holds
+2026-12-12T21:36:40Z	sc-interface-summary	sync	060f551	3c2bb448aadb023d	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:36:40Z	sh-points-at-hearth	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-12T21:36:41Z	sh-points-at-hearth	sync	060f551	acdcf8e064d52149	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:36:41Z	sh-real-untouched	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-12T21:36:41Z	sh-real-untouched	sync	060f551	acdcf8e064d52149	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:36:42Z	sh-refuses-missing-lib	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-12T21:36:42Z	sh-refuses-missing-lib	sync	060f551	acdcf8e064d52149	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:36:42Z	sh-stays-current	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-12T21:36:43Z	sh-stays-current	sync	060f551	acdcf8e064d52149	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:36:43Z	sc-lines-whole	run	060f551	3c2bb448aadb023d	exit 0, 0.3 s	holds
+2026-12-12T21:36:44Z	sc-lines-whole	sync	060f551	3c2bb448aadb023d	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:36:44Z	sh-skips-replaced	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-12T21:36:45Z	sh-skips-replaced	sync	060f551	acdcf8e064d52149	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:36:45Z	sh-concurrent	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-12T21:36:45Z	sh-concurrent	sync	060f551	acdcf8e064d52149	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:36:46Z	m2-tables-match	run	060f551	5c3e0d8222050fe6	exit 0, 0.3 s	holds
+2026-12-12T21:36:46Z	m2-tables-match	sync	060f551	5c3e0d8222050fe6	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:36:46Z	m2-stub-identity	run	060f551	5b5d3f8da1d86584	exit 0, 0.6 s	holds
+2026-12-12T21:36:47Z	m2-stub-identity	sync	060f551	5b5d3f8da1d86584	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:36:48Z	m2-vtable-swap	run	060f551	25df75e7102efbb6	exit 0, 0.3 s	holds
+2026-12-12T21:36:48Z	m2-vtable-swap	sync	060f551	25df75e7102efbb6	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:36:48Z	m2-objects	run	060f551	8e9bc2e6ee9fdfd2	exit 0, 0.3 s	holds
+2026-12-12T21:36:49Z	m2-objects	sync	060f551	8e9bc2e6ee9fdfd2	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:36:49Z	m2-ownership	run	060f551	31809ac9d2dda140	exit 0, 0.3 s	holds
+2026-12-12T21:36:50Z	m2-ownership	sync	060f551	31809ac9d2dda140	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:36:50Z	m2-session-strict	run	060f551	fe420ccee2758dc2	exit 0, 0.3 s	holds
+2026-12-12T21:36:50Z	m2-session-strict	sync	060f551	fe420ccee2758dc2	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:36:51Z	m2-hearth-session	run	060f551	121979dfa926b7a0	exit 0, 11.9 s	holds
+2026-12-12T21:37:03Z	m2-hearth-session	sync	060f551	121979dfa926b7a0	M2: interface registry, stubs, session; tests extended	holds
+2026-12-12T21:37:29Z	sc-answers-nothing	mutate	060f551	3c2bb448aadb023d	killed 6, survived 0, invalid 0. 6 planted. Report in verify/mutation/sc-answers-nothing.txt	killed 6 of 6
+2026-12-12T21:37:53Z	sc-never-unwinds	mutate	060f551	3c2bb448aadb023d	killed 5, survived 0, invalid 0. 5 planted. Report in verify/mutation/sc-never-unwinds.txt	killed 5 of 5
+2026-12-12T21:38:21Z	sc-log-roundtrip	mutate	060f551	3c2bb448aadb023d	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/sc-log-roundtrip.txt	killed 7 of 7
+2026-12-12T21:38:34Z	sc-lines-whole	mutate	060f551	3c2bb448aadb023d	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/sc-lines-whole.txt	killed 1 of 1
+2026-12-12T21:38:53Z	sc-interface-summary	mutate	060f551	3c2bb448aadb023d	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/sc-interface-summary.txt	killed 3 of 3
+2026-12-12T21:39:11Z	sh-points-at-hearth	mutate	060f551	acdcf8e064d52149	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/sh-points-at-hearth.txt	killed 3 of 3
+2026-12-12T21:39:30Z	sh-real-untouched	mutate	060f551	acdcf8e064d52149	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/sh-real-untouched.txt	killed 3 of 3
+2026-12-12T21:39:44Z	sh-refuses-missing-lib	mutate	060f551	acdcf8e064d52149	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/sh-refuses-missing-lib.txt	killed 1 of 1
+2026-12-12T21:40:02Z	sh-stays-current	mutate	060f551	acdcf8e064d52149	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/sh-stays-current.txt	killed 3 of 3
+2026-12-12T21:40:20Z	sh-skips-replaced	mutate	060f551	acdcf8e064d52149	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/sh-skips-replaced.txt	killed 3 of 3
+2026-12-12T21:40:33Z	sh-concurrent	mutate	060f551	acdcf8e064d52149	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/sh-concurrent.txt	killed 1 of 1
+2026-12-12T21:42:45Z	sc-answers-nothing	run	060f551	40124a79f06bab4a	exit 0, 5.8 s	holds
+2026-12-12T21:42:51Z	sc-answers-nothing	sync	060f551	40124a79f06bab4a	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:43:19Z	sc-answers-nothing	mutate	060f551	40124a79f06bab4a	killed 6, survived 0, invalid 0. 6 planted. Report in verify/mutation/sc-answers-nothing.txt	killed 6 of 6
+2026-12-12T21:43:20Z	sc-never-unwinds	run	060f551	40124a79f06bab4a	exit 0, 0.3 s	holds
+2026-12-12T21:43:20Z	sc-never-unwinds	sync	060f551	40124a79f06bab4a	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:43:45Z	sc-never-unwinds	mutate	060f551	40124a79f06bab4a	killed 5, survived 0, invalid 0. 5 planted. Report in verify/mutation/sc-never-unwinds.txt	killed 5 of 5
+2026-12-12T21:43:46Z	sc-log-roundtrip	run	060f551	40124a79f06bab4a	exit 0, 0.3 s	holds
+2026-12-12T21:43:46Z	sc-log-roundtrip	sync	060f551	40124a79f06bab4a	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:44:14Z	sc-log-roundtrip	mutate	060f551	40124a79f06bab4a	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/sc-log-roundtrip.txt	killed 7 of 7
+2026-12-12T21:44:14Z	sc-interface-summary	run	060f551	40124a79f06bab4a	exit 0, 0.3 s	holds
+2026-12-12T21:44:15Z	sc-interface-summary	sync	060f551	40124a79f06bab4a	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:44:34Z	sc-interface-summary	mutate	060f551	40124a79f06bab4a	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/sc-interface-summary.txt	killed 3 of 3
+2026-12-12T21:44:34Z	sh-points-at-hearth	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-12T21:44:35Z	sh-points-at-hearth	sync	060f551	acdcf8e064d52149	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:44:53Z	sh-points-at-hearth	mutate	060f551	acdcf8e064d52149	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/sh-points-at-hearth.txt	killed 3 of 3
+2026-12-12T21:44:53Z	sh-real-untouched	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-12T21:44:54Z	sh-real-untouched	sync	060f551	acdcf8e064d52149	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:45:13Z	sh-real-untouched	mutate	060f551	acdcf8e064d52149	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/sh-real-untouched.txt	killed 3 of 3
+2026-12-12T21:45:13Z	sh-refuses-missing-lib	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-12T21:45:14Z	sh-refuses-missing-lib	sync	060f551	acdcf8e064d52149	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:45:27Z	sh-refuses-missing-lib	mutate	060f551	acdcf8e064d52149	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/sh-refuses-missing-lib.txt	killed 1 of 1
+2026-12-12T21:45:28Z	sh-stays-current	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-12T21:45:28Z	sh-stays-current	sync	060f551	acdcf8e064d52149	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:45:47Z	sh-stays-current	mutate	060f551	acdcf8e064d52149	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/sh-stays-current.txt	killed 3 of 3
+2026-12-12T21:45:47Z	sc-lines-whole	run	060f551	40124a79f06bab4a	exit 0, 0.3 s	holds
+2026-12-12T21:45:48Z	sc-lines-whole	sync	060f551	40124a79f06bab4a	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:46:01Z	sc-lines-whole	mutate	060f551	40124a79f06bab4a	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/sc-lines-whole.txt	killed 1 of 1
+2026-12-12T21:46:02Z	sh-skips-replaced	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-12T21:46:02Z	sh-skips-replaced	sync	060f551	acdcf8e064d52149	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:46:20Z	sh-skips-replaced	mutate	060f551	acdcf8e064d52149	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/sh-skips-replaced.txt	killed 3 of 3
+2026-12-12T21:46:21Z	sh-concurrent	run	060f551	acdcf8e064d52149	exit 0, 0.4 s	holds
+2026-12-12T21:46:21Z	sh-concurrent	sync	060f551	acdcf8e064d52149	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:46:35Z	sh-concurrent	mutate	060f551	acdcf8e064d52149	killed 1, survived 0, invalid 0. 1 planted. Report in verify/mutation/sh-concurrent.txt	killed 1 of 1
+2026-12-12T21:46:35Z	m2-tables-match	run	060f551	5c3e0d8222050fe6	exit 0, 0.3 s	holds
+2026-12-12T21:46:36Z	m2-tables-match	sync	060f551	5c3e0d8222050fe6	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:46:55Z	m2-tables-match	mutate	060f551	5c3e0d8222050fe6	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/m2-tables-match.txt	killed 3 of 3
+2026-12-12T21:46:55Z	m2-stub-identity	run	060f551	5b5d3f8da1d86584	exit 0, 0.7 s	holds
+2026-12-12T21:46:56Z	m2-stub-identity	sync	060f551	5b5d3f8da1d86584	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:47:28Z	m2-stub-identity	mutate	060f551	5b5d3f8da1d86584	killed 5, survived 0, invalid 0. 5 planted. Report in verify/mutation/m2-stub-identity.txt	killed 5 of 5
+2026-12-12T21:47:29Z	m2-vtable-swap	run	060f551	98c7c9e6603c4819	exit 0, 0.3 s	holds
+2026-12-12T21:47:29Z	m2-vtable-swap	sync	060f551	98c7c9e6603c4819	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:47:50Z	m2-vtable-swap	mutate	060f551	98c7c9e6603c4819	killed 4, survived 0, invalid 0. 4 planted. Report in verify/mutation/m2-vtable-swap.txt	killed 4 of 4
+2026-12-12T21:47:50Z	m2-objects	run	060f551	3d42505d5ac728ba	exit 0, 0.3 s	holds
+2026-12-12T21:47:51Z	m2-objects	sync	060f551	3d42505d5ac728ba	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:48:13Z	m2-objects	mutate	060f551	3d42505d5ac728ba	killed 4, survived 0, invalid 0. 4 planted. Report in verify/mutation/m2-objects.txt	killed 4 of 4
+2026-12-12T21:48:13Z	m2-ownership	run	060f551	282703df9ad6dbce	exit 0, 0.3 s	holds
+2026-12-12T21:48:13Z	m2-ownership	sync	060f551	282703df9ad6dbce	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:48:51Z	m2-ownership	mutate	060f551	282703df9ad6dbce	killed 11, survived 0, invalid 0. 11 planted. Report in verify/mutation/m2-ownership.txt	killed 11 of 11
+2026-12-12T21:48:52Z	m2-session-strict	run	060f551	568623465c8cca87	exit 0, 0.3 s	holds
+2026-12-12T21:48:52Z	m2-session-strict	sync	060f551	568623465c8cca87	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:49:20Z	m2-session-strict	mutate	060f551	568623465c8cca87	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/m2-session-strict.txt	killed 7 of 7
+2026-12-12T21:49:20Z	m2-hearth-session	run	060f551	121979dfa926b7a0	exit 0, 10.3 s	holds
+2026-12-12T21:49:31Z	m2-hearth-session	sync	060f551	121979dfa926b7a0	steamclient crate reformatted to 200 columns (project style); generated.rs regenerated and rustfmt-skipped	holds
+2026-12-12T21:56:42Z	m2-hearth-session	mutate	060f551	121979dfa926b7a0	killed 4, survived 0, invalid 0. 4 planted. Report in verify/mutation/m2-hearth-session.txt	killed 4 of 4
+2026-12-12T22:11:37Z	m2-tables-match	amend	060f551	dfa766035d98d651	was {"property":"The generated tables are Proton's: 212 interfaces, 6539 methods, unique versions, one stub per method, and SteamClient017 / SteamUtils009 / STEAMAPPS_INTERFACE_VERSION008 in Proton's exact order and return kinds","covers":"crates/hearth-steamclient/src/generated.rs,crates/hearth-steamclient/gen/gen_interfaces.py","command":"cargo test -q -p hearth-steamclient --lib generated_tables_match_proton","level":"exhaustive"} evidence: judge steam-m2 #1: virtual destructors were dropped; now two slots each and compared with an independent awk count (gen/slot-counts.txt)	unchecked
+2026-12-12T22:11:37Z	m2-stub-identity	amend	060f551	3690d5162db9bb9f	was {"property":"Each of the 6539 stubs logs exactly its own <version>::<method> and returns nothing of its kind (0 in RAX, 0.0 in XMM0, 0:0 in RAX:RDX, or the hidden return pointer)","covers":"crates/hearth-steamclient/src/stubs.rs","command":"cargo test -q -p hearth-steamclient --lib every_stub_names_itself","level":"exhaustive"} evidence: judge steam-m2 #2: struct returns were left unwritten	unchecked
+2026-12-12T22:11:38Z	m2-ownership	amend	060f551	dfde9b8ec85d45dc	was {"property":"Ownership answers (BIsSubscribed, BIsSubscribedApp, BIsAppInstalled, GetAppInstallDir, ConnectToGlobalUser, interfaces per pipe/user, GetSteamID, BLoggedOn) say yes only for what this launch's session lists as confirmed by Valve: no session, wrong app, app 0, unconfirmed app, wrong pipe/user, anti-cheat runtimes, offline -> no; install dir never overruns the buffer","covers":"crates/hearth-steamclient/src/interfaces.rs,crates/hearth-steamclient/src/session.rs","command":"cargo test -q -p hearth-steamclient --lib ownership_answers_come_only_from_the_session","level":"sampled"} evidence: live: newer steam_api passes user 0; judge steam-m2 #6/#13: BLoggedOn now no during play	unchecked
+2026-12-12T22:11:38Z	m2-hearth-session	amend	060f551	a4c279da60c968c6	was {"property":"Hearth writes a session only after ownership was allowed, owning exactly the launched app, with online true only when Valve confirmed it live, to a 0600 file with no secrets","covers":"apps/hearth/src/launch.rs","command":"cargo test -q -p hearth --bin hearth session_","level":"sampled"} evidence: judge steam-m2 #5/#7: guard removes the file on every exit, check strictly before write, unusable paths refused	unchecked
+2026-12-12T22:11:38Z	m2-runtime-dir	add	060f551	a4c279da60c968c6	Session files and the game home live only in a real folder (not a link) owned by this user with no group/other access	unchecked
+2026-12-12T22:11:39Z	m2-getter-family	add	060f551	5f94b91508121d35	Each GetISteamXxx getter hands out only interfaces of its own family (GetISteamGenericInterface any); GetISteamUtils only ISteamUtils	unchecked
+2026-12-12T22:11:39Z	m2-session-load	add	060f551	f4b681fa368ac762	The library reads a session file only if it is a regular file (no link, FIFO, folder) owned by this user, mode without group/other bits, at most 64 KiB	unchecked
+2026-12-12T22:11:39Z	m2-abi-cpp	add	060f551	b243791cd179efd8	A real C++ caller (clang++, Itanium ABI) loading a fresh build of the library through the production session path gets correct answers from the bridge's start-up path and every return kind (int8, uint32, const char*, CSteamID by value, float, packed 13-byte pair, 2-byte struct, 20/40-byte structs through memory), slots after virtual destructors name the right methods, and a 0644 session file is not trusted	unchecked
+2026-12-12T22:11:40Z	sc-answers-nothing	run	060f551	884e05399c6ca055	exit 0, 0.3 s	holds
+2026-12-12T22:11:40Z	sc-answers-nothing	sync	060f551	884e05399c6ca055	judge steam-m2 fixes	holds
+2026-12-12T22:11:41Z	sc-never-unwinds	run	060f551	884e05399c6ca055	exit 0, 0.3 s	holds
+2026-12-12T22:11:41Z	sc-never-unwinds	sync	060f551	884e05399c6ca055	judge steam-m2 fixes	holds
+2026-12-12T22:11:42Z	sc-log-roundtrip	run	060f551	884e05399c6ca055	exit 0, 0.2 s	holds
+2026-12-12T22:11:42Z	sc-log-roundtrip	sync	060f551	884e05399c6ca055	judge steam-m2 fixes	holds
+2026-12-12T22:11:43Z	sc-interface-summary	run	060f551	884e05399c6ca055	exit 0, 0.3 s	holds
+2026-12-12T22:11:43Z	sc-interface-summary	sync	060f551	884e05399c6ca055	judge steam-m2 fixes	holds
+2026-12-12T22:11:44Z	sh-points-at-hearth	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-12T22:11:44Z	sh-points-at-hearth	sync	060f551	acdcf8e064d52149	judge steam-m2 fixes	holds
+2026-12-12T22:11:45Z	sh-real-untouched	run	060f551	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-12T22:11:45Z	sh-real-untouched	sync	060f551	acdcf8e064d52149	judge steam-m2 fixes	holds
+2026-12-12T22:11:46Z	sh-refuses-missing-lib	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-12T22:11:46Z	sh-refuses-missing-lib	sync	060f551	acdcf8e064d52149	judge steam-m2 fixes	holds
+2026-12-12T22:11:47Z	sh-stays-current	run	060f551	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-12T22:11:47Z	sh-stays-current	sync	060f551	acdcf8e064d52149	judge steam-m2 fixes	holds
+2026-12-12T22:11:48Z	sc-lines-whole	run	060f551	884e05399c6ca055	exit 0, 0.3 s	holds
+2026-12-12T22:11:48Z	sc-lines-whole	sync	060f551	884e05399c6ca055	judge steam-m2 fixes	holds
+2026-12-12T22:11:49Z	sh-skips-replaced	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-12T22:11:49Z	sh-skips-replaced	sync	060f551	acdcf8e064d52149	judge steam-m2 fixes	holds
+2026-12-12T22:11:50Z	sh-concurrent	run	060f551	acdcf8e064d52149	exit 0, 0.4 s	holds
+2026-12-12T22:11:51Z	sh-concurrent	sync	060f551	acdcf8e064d52149	judge steam-m2 fixes	holds
+2026-12-12T22:11:51Z	m2-tables-match	run	060f551	dfa766035d98d651	exit 0, 0.3 s	holds
+2026-12-12T22:11:52Z	m2-tables-match	sync	060f551	dfa766035d98d651	judge steam-m2 fixes	holds
+2026-12-12T22:11:52Z	m2-stub-identity	run	060f551	3690d5162db9bb9f	exit 0, 0.6 s	holds
+2026-12-12T22:11:53Z	m2-stub-identity	sync	060f551	3690d5162db9bb9f	judge steam-m2 fixes	holds
+2026-12-12T22:11:53Z	m2-vtable-swap	run	060f551	5f94b91508121d35	exit 0, 0.3 s	holds
+2026-12-12T22:11:54Z	m2-vtable-swap	sync	060f551	5f94b91508121d35	judge steam-m2 fixes	holds
+2026-12-12T22:11:54Z	m2-objects	run	060f551	159770ab9bdf1b86	exit 0, 0.3 s	holds
+2026-12-12T22:11:55Z	m2-objects	sync	060f551	159770ab9bdf1b86	judge steam-m2 fixes	holds
+2026-12-12T22:11:56Z	m2-ownership	run	060f551	dfde9b8ec85d45dc	exit 0, 0.3 s	holds
+2026-12-12T22:11:56Z	m2-ownership	sync	060f551	dfde9b8ec85d45dc	judge steam-m2 fixes	holds
+2026-12-12T22:11:57Z	m2-session-strict	run	060f551	f4b681fa368ac762	exit 0, 0.3 s	holds
+2026-12-12T22:11:57Z	m2-session-strict	sync	060f551	f4b681fa368ac762	judge steam-m2 fixes	holds
+2026-12-12T22:11:58Z	m2-hearth-session	run	060f551	a4c279da60c968c6	exit 0, 0.7 s	holds
+2026-12-12T22:11:59Z	m2-hearth-session	sync	060f551	a4c279da60c968c6	judge steam-m2 fixes	holds
+2026-12-12T22:11:59Z	m2-runtime-dir	run	060f551	a4c279da60c968c6	exit 0, 0.7 s	holds
+2026-12-12T22:12:00Z	m2-runtime-dir	sync	060f551	a4c279da60c968c6	judge steam-m2 fixes	holds
+2026-12-12T22:12:01Z	m2-getter-family	run	060f551	5f94b91508121d35	exit 0, 0.3 s	holds
+2026-12-12T22:12:01Z	m2-getter-family	sync	060f551	5f94b91508121d35	judge steam-m2 fixes	holds
+2026-12-12T22:12:02Z	m2-session-load	run	060f551	f4b681fa368ac762	exit 0, 0.3 s	holds
+2026-12-12T22:12:02Z	m2-session-load	sync	060f551	f4b681fa368ac762	judge steam-m2 fixes	holds
+2026-12-12T22:12:03Z	m2-abi-cpp	run	060f551	b243791cd179efd8	exit 0, 0.7 s	holds
+2026-12-12T22:12:04Z	m2-abi-cpp	sync	060f551	b243791cd179efd8	judge steam-m2 fixes	holds
+2026-12-13T00:55:25Z	m2-hearth-session	mutate	060f551	a4c279da60c968c6	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/m2-hearth-session.txt	killed 7 of 7
+2026-12-13T01:02:08Z	m2-runtime-dir	mutate	060f551	a4c279da60c968c6	killed 2, survived 0, invalid 0. 2 planted. Report in verify/mutation/m2-runtime-dir.txt	killed 2 of 2
+2026-12-13T01:02:25Z	m2-getter-family	mutate	060f551	5f94b91508121d35	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/m2-getter-family.txt	killed 3 of 3
+2026-12-13T01:02:48Z	m2-session-load	mutate	060f551	f4b681fa368ac762	killed 2, survived 3, invalid 0. 5 planted. Report in verify/mutation/m2-session-load.txt	killed 2 of 5
+2026-12-13T01:04:08Z	m2-abi-cpp	mutate	060f551	b243791cd179efd8	killed 5, survived 0, invalid 0. 5 planted. Report in verify/mutation/m2-abi-cpp.txt	killed 5 of 5
+2026-12-13T01:06:51Z	m2-session-load	mutate	060f551	d98a3c292a4cdc18	killed 3, survived 3, invalid 0. 6 planted. Report in verify/mutation/m2-session-load.txt	killed 3 of 6
+2026-12-13T01:07:09Z	m2-session-load	amend	060f551	d98a3c292a4cdc18	was {"property":"The library reads a session file only if it is a regular file (no link, FIFO, folder) owned by this user, mode without group/other bits, at most 64 KiB","covers":"crates/hearth-steamclient/src/session.rs","command":"cargo test -q -p hearth-steamclient --lib load_refuses_unsafe_files","level":"sampled"} evidence: mutation showed owner/size/kind cases cannot be made without root; the rule is now a pure fn tested directly	unchecked
+2026-12-13T01:07:33Z	m2-session-load	mutate	060f551	d98a3c292a4cdc18	killed 6, survived 0, invalid 0. 6 planted. Report in verify/mutation/m2-session-load.txt	killed 6 of 6
+2026-12-13T01:07:41Z	sc-answers-nothing	run	060f551	884e05399c6ca055	exit 0, 0.2 s	holds
+2026-12-13T01:07:41Z	sc-never-unwinds	run	060f551	884e05399c6ca055	exit 0, 0.2 s	holds
+2026-12-13T01:07:42Z	sc-log-roundtrip	run	060f551	884e05399c6ca055	exit 0, 0.2 s	holds
+2026-12-13T01:07:42Z	sc-interface-summary	run	060f551	884e05399c6ca055	exit 0, 0.2 s	holds
+2026-12-13T01:07:42Z	sh-points-at-hearth	run	060f551	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T01:07:42Z	sh-real-untouched	run	060f551	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T01:07:43Z	sh-refuses-missing-lib	run	060f551	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T01:07:43Z	sh-stays-current	run	060f551	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T01:07:43Z	sc-lines-whole	run	060f551	884e05399c6ca055	exit 0, 0.2 s	holds
+2026-12-13T01:07:43Z	sh-skips-replaced	run	060f551	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T01:07:43Z	sh-concurrent	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T01:07:44Z	m2-tables-match	run	060f551	dfa766035d98d651	exit 0, 0.3 s	holds
+2026-12-13T01:07:44Z	m2-stub-identity	run	060f551	3690d5162db9bb9f	exit 0, 0.6 s	holds
+2026-12-13T01:07:45Z	m2-vtable-swap	run	060f551	5f94b91508121d35	exit 0, 0.2 s	holds
+2026-12-13T01:07:45Z	m2-objects	run	060f551	159770ab9bdf1b86	exit 0, 0.2 s	holds
+2026-12-13T01:07:45Z	m2-ownership	run	060f551	13c2d0fff7946b07	exit 0, 0.2 s	holds
+2026-12-13T01:07:45Z	m2-session-strict	run	060f551	d98a3c292a4cdc18	exit 0, 0.2 s	holds
+2026-12-13T01:07:46Z	m2-hearth-session	run	060f551	a4c279da60c968c6	exit 0, 29.5 s	holds
+2026-12-13T01:08:15Z	m2-runtime-dir	run	060f551	a4c279da60c968c6	exit 0, 0.6 s	holds
+2026-12-13T01:08:16Z	m2-getter-family	run	060f551	5f94b91508121d35	exit 0, 0.2 s	holds
+2026-12-13T01:08:16Z	m2-session-load	run	060f551	d98a3c292a4cdc18	exit 0, 0.2 s	holds
+2026-12-13T01:08:16Z	m2-abi-cpp	run	060f551	b243791cd179efd8	exit 0, 6.3 s	holds
+2026-12-13T01:09:07Z	sc-answers-nothing	run	060f551	884e05399c6ca055	exit 0, 0.4 s	holds
+2026-12-13T01:09:08Z	sc-never-unwinds	run	060f551	884e05399c6ca055	exit 0, 0.2 s	holds
+2026-12-13T01:09:08Z	sc-log-roundtrip	run	060f551	884e05399c6ca055	exit 0, 0.2 s	holds
+2026-12-13T01:09:08Z	sc-interface-summary	run	060f551	884e05399c6ca055	exit 0, 0.2 s	holds
+2026-12-13T01:09:09Z	sh-points-at-hearth	run	060f551	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T01:09:09Z	sh-real-untouched	run	060f551	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T01:09:09Z	sh-refuses-missing-lib	run	060f551	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T01:09:09Z	sh-stays-current	run	060f551	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T01:09:09Z	sc-lines-whole	run	060f551	884e05399c6ca055	exit 0, 0.2 s	holds
+2026-12-13T01:09:10Z	sh-skips-replaced	run	060f551	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T01:09:10Z	sh-concurrent	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T01:09:10Z	m2-tables-match	run	060f551	dfa766035d98d651	exit 0, 0.2 s	holds
+2026-12-13T01:09:10Z	m2-stub-identity	run	060f551	3690d5162db9bb9f	exit 0, 0.6 s	holds
+2026-12-13T01:09:11Z	m2-vtable-swap	run	060f551	5f94b91508121d35	exit 0, 0.2 s	holds
+2026-12-13T01:09:11Z	m2-objects	run	060f551	159770ab9bdf1b86	exit 0, 0.2 s	holds
+2026-12-13T01:09:11Z	m2-ownership	run	060f551	13c2d0fff7946b07	exit 0, 0.2 s	holds
+2026-12-13T01:09:12Z	m2-session-strict	run	060f551	d98a3c292a4cdc18	exit 0, 0.2 s	holds
+2026-12-13T01:09:12Z	m2-hearth-session	run	060f551	a4c279da60c968c6	exit 0, 0.6 s	holds
+2026-12-13T01:09:12Z	m2-runtime-dir	run	060f551	a4c279da60c968c6	exit 0, 0.6 s	holds
+2026-12-13T01:09:13Z	m2-getter-family	run	060f551	5f94b91508121d35	exit 0, 0.2 s	holds
+2026-12-13T01:09:13Z	m2-session-load	run	060f551	d98a3c292a4cdc18	exit 0, 0.2 s	holds
+2026-12-13T01:09:13Z	m2-abi-cpp	run	060f551	b243791cd179efd8	exit 0, 0.7 s	holds
+2026-12-13T01:09:21Z	m2-ownership	sync	060f551	13c2d0fff7946b07	session.rs change only moved the file checks of load() into acceptable(); parse(), owns() and the session data are unchanged, so the property still describes the code	holds
+2026-12-13T01:09:21Z	m2-session-strict	sync	060f551	d98a3c292a4cdc18	session.rs change only moved the file checks of load() into acceptable(); parse(), owns() and the session data are unchanged, so the property still describes the code	holds
+2026-12-13T01:09:21Z	sc-answers-nothing	run	060f551	884e05399c6ca055	exit 0, 0.3 s	holds
+2026-12-13T01:09:22Z	sc-never-unwinds	run	060f551	884e05399c6ca055	exit 0, 0.2 s	holds
+2026-12-13T01:09:22Z	sc-log-roundtrip	run	060f551	884e05399c6ca055	exit 0, 0.2 s	holds
+2026-12-13T01:09:22Z	sc-interface-summary	run	060f551	884e05399c6ca055	exit 0, 0.2 s	holds
+2026-12-13T01:09:22Z	sh-points-at-hearth	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T01:09:23Z	sh-real-untouched	run	060f551	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T01:09:23Z	sh-refuses-missing-lib	run	060f551	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T01:09:23Z	sh-stays-current	run	060f551	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T01:09:23Z	sc-lines-whole	run	060f551	884e05399c6ca055	exit 0, 0.2 s	holds
+2026-12-13T01:09:23Z	sh-skips-replaced	run	060f551	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T01:09:24Z	sh-concurrent	run	060f551	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T01:09:24Z	m2-tables-match	run	060f551	dfa766035d98d651	exit 0, 0.2 s	holds
+2026-12-13T01:09:24Z	m2-stub-identity	run	060f551	3690d5162db9bb9f	exit 0, 0.6 s	holds
+2026-12-13T01:09:25Z	m2-vtable-swap	run	060f551	5f94b91508121d35	exit 0, 0.2 s	holds
+2026-12-13T01:09:25Z	m2-objects	run	060f551	159770ab9bdf1b86	exit 0, 0.2 s	holds
+2026-12-13T01:09:25Z	m2-ownership	run	060f551	13c2d0fff7946b07	exit 0, 0.2 s	holds
+2026-12-13T01:09:26Z	m2-session-strict	run	060f551	d98a3c292a4cdc18	exit 0, 0.2 s	holds
+2026-12-13T01:09:26Z	m2-hearth-session	run	060f551	a4c279da60c968c6	exit 0, 0.6 s	holds
+2026-12-13T01:09:26Z	m2-runtime-dir	run	060f551	a4c279da60c968c6	exit 0, 0.5 s	holds
+2026-12-13T01:09:27Z	m2-getter-family	run	060f551	5f94b91508121d35	exit 0, 0.2 s	holds
+2026-12-13T01:09:27Z	m2-session-load	run	060f551	d98a3c292a4cdc18	exit 0, 0.2 s	holds
+2026-12-13T01:09:27Z	m2-abi-cpp	run	060f551	b243791cd179efd8	exit 0, 0.6 s	holds

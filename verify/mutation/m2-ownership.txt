@@ -1,0 +1,26 @@
+$ cargo test -q -p hearth-steamclient --lib ownership_answers_come_only_from_the_session
+mutate m2-ownership
+files crates/hearth-steamclient/src/interfaces.rs, crates/hearth-steamclient/src/session.rs
+planted 11 edits from the list you wrote.
+killed    11. The check failed on a planted defect.
+survived  0. The check passed with the defect in place.
+invalid   0. The edit left code that does not parse, so it was not run.
+score     11 of 11 caught of the defects that ran, 100%.
+
+What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
+A count is about the defects planted and says nothing about the ones that were not.
+Edits are single and come from a fixed list, so a defect that needs two is not measured.
+The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
+
+every defect
+  killed    crates/hearth-steamclient/src/interfaces.rs:205  edit: BIsSubscribed yes whenever launched. exit 101
+  killed    crates/hearth-steamclient/src/interfaces.rs:210  edit: BIsSubscribedApp yes for any app. exit 101
+  killed    crates/hearth-steamclient/src/interfaces.rs:115  edit: running app counted as owned. exit 101
+  killed    crates/hearth-steamclient/src/session.rs:41  edit: session owns its own app regardless. exit 101
+  killed    crates/hearth-steamclient/src/interfaces.rs:216  edit: installed though not owned. exit 101
+  killed    crates/hearth-steamclient/src/interfaces.rs:242  edit: install dir though not owned. exit 101
+  killed    crates/hearth-steamclient/src/interfaces.rs:133  edit: user without a session. exit 101
+  killed    crates/hearth-steamclient/src/interfaces.rs:155  edit: interfaces for any pipe/user. exit 101
+  killed    crates/hearth-steamclient/src/interfaces.rs:267  edit: made-up SteamID without a session. exit 101
+  killed    crates/hearth-steamclient/src/interfaces.rs:247  edit: buffer overrun by one. exit 101
+  killed    crates/hearth-steamclient/src/interfaces.rs:262  edit: logged on while offline. exit 101
