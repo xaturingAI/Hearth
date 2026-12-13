@@ -96,10 +96,23 @@ pub async fn owned_games(conn: &Connection) -> Result<Vec<OwnedGame>> {
 /// `Err` means Steam could not answer (offline or timeout); the caller
 /// decides whether to trust the last synced library instead.
 pub async fn owns_now(conn: &Connection, appid: u32) -> Result<bool> {
+    Ok(ownership_ticket(conn, appid).await?.is_some())
+}
+
+/// Valve's signed app ownership ticket for `appid` (what Steam's client
+/// hands a game through `ISteamAppTicket`), or `None` when Valve says the
+/// account has no licence. A ticket for another app is refused.
+pub async fn ownership_ticket(conn: &Connection, appid: u32) -> Result<Option<Vec<u8>>> {
     let mut req = CMsgClientGetAppOwnershipTicket::new();
     req.set_app_id(appid);
     let resp: CMsgClientGetAppOwnershipTicketResponse = conn.job(req).await?;
-    Ok(resp.eresult() == 1)
+    if resp.eresult() != 1 {
+        return Ok(None);
+    }
+    if resp.app_id() != appid {
+        return Err(crate::SteamError::Content(format!("Steam sent an ownership ticket for app {} instead of {appid}", resp.app_id())));
+    }
+    Ok(Some(resp.ticket().to_vec()))
 }
 
 /// Tells Valve what this account is playing (`CMsgClientGamesPlayed`,

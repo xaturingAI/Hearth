@@ -536,9 +536,13 @@ async fn run_inner(
         let appid = *appid;
         let mut conn = None;
         let persona_name = std::sync::Mutex::new(None);
+        // Valve's signed ownership ticket, for games whose Steam DRM asks
+        // for it (ISteamAppTicket).
+        let app_ticket = std::sync::Mutex::new(None);
         let wants_session = target.is_some();
         let check = async {
-            let (online, c) = ensure_owned(paths, secrets, game, appid).await?;
+            let (online, c, ticket) = ensure_owned(paths, secrets, game, appid).await?;
+            *app_ticket.lock().unwrap_or_else(|e| e.into_inner()) = ticket;
             if wants_session && let Some(c) = &c {
                 let n = hearth_steam::library::persona_name(c).await.map_err(|e| tracing::warn!("Steam persona name: {e}")).ok().flatten();
                 *persona_name.lock().unwrap_or_else(|e| e.into_inner()) = n;
@@ -550,6 +554,7 @@ async fn run_inner(
             let install = install.ok_or_else(|| anyhow::anyhow!("{} is not installed", game.title))?;
             let mut s = hearth_session(Ok(online), appid, steam_id(paths)?, &install).ok_or_else(|| anyhow::anyhow!("could not describe this launch for Hearth's Steam client (install path?)"))?;
             // One line per key: a name with a line break is left out.
+            s.app_ticket = app_ticket.lock().unwrap_or_else(|e| e.into_inner()).take().filter(|t| t.len() <= hearth_steamclient::session::MAX_TICKET);
             s.persona_name = persona_name.lock().unwrap_or_else(|e| e.into_inner()).take().filter(|n| !n.contains(['\n', '\r'])).and_then(|n| std::ffi::CString::new(n).ok());
             Ok(s)
         })
@@ -736,14 +741,15 @@ async fn ensure_owned(
     secrets: &Arc<dyn SecretStore>,
     game: &GameRow,
     appid: u32,
-) -> anyhow::Result<(bool, Option<steam_vent::Connection>)> {
+) -> anyhow::Result<(bool, Option<steam_vent::Connection>, Option<Vec<u8>>)> {
     let (live, conn) = live_ownership(paths, secrets, appid).await;
     if let Err(e) = &live {
         tracing::debug!(appid, "live ownership check unavailable: {e}");
     }
-    let online = matches!(live, Ok(true));
-    ownership_allows(game.owned, live).map_err(|e| anyhow::anyhow!("{}: {e}", game.title))?;
-    Ok((online, conn.filter(|_| online)))
+    let ticket = live.as_ref().ok().cloned().flatten();
+    let online = ticket.is_some();
+    ownership_allows(game.owned, live.map(|t| t.is_some())).map_err(|e| anyhow::anyhow!("{}: {e}", game.title))?;
+    Ok((online, conn.filter(|_| online), ticket))
 }
 
 /// What Hearth's steamclient may tell the game, once ownership was
@@ -773,6 +779,7 @@ pub fn hearth_session(allowed: Result<bool, String>, appid: u32, steam_id: u64, 
         build_id: 0,
         online,
         persona_name: None,
+        app_ticket: None,
     })
 }
 
@@ -790,7 +797,7 @@ fn steam_id(paths: &Paths) -> anyhow::Result<u64> {
 
 /// Asks Steam for the app's ownership ticket. `Err` means Steam could not
 /// answer; it is not proof of anything. The connection is returned too.
-async fn live_ownership(paths: &Paths, secrets: &Arc<dyn SecretStore>, appid: u32) -> (Result<bool, String>, Option<steam_vent::Connection>) {
+async fn live_ownership(paths: &Paths, secrets: &Arc<dyn SecretStore>, appid: u32) -> (Result<Option<Vec<u8>>, String>, Option<steam_vent::Connection>) {
     let account = (|| {
         let db = Database::open(&paths.database_file()).map_err(|e| format!("database: {e}"))?;
         Ok::<_, String>(db.accounts(ProviderId::Steam).map_err(|e| format!("database: {e}"))?.into_iter().find(|a| a.state == AuthState::SignedIn).and_then(|a| a.display_name))
@@ -804,7 +811,7 @@ async fn live_ownership(paths: &Paths, secrets: &Arc<dyn SecretStore>, appid: u3
         Ok(c) => c,
         Err(e) => return (Err(e.to_string()), None),
     };
-    let owned = hearth_steam::library::owns_now(&conn, appid).await.map_err(|e| e.to_string());
+    let owned = hearth_steam::library::ownership_ticket(&conn, appid).await.map_err(|e| e.to_string());
     (owned, Some(conn))
 }
 

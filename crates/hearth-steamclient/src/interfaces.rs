@@ -161,7 +161,9 @@ pub fn getter_family(name: &str) -> Option<usize> {
     if name == "GetISteamGenericInterface" {
         return Some(0);
     }
-    let fam = name.strip_prefix("Get")?;
+    // Steamworks renamed some old getters `DEPRECATED_GetISteamXxx`; they
+    // still hand out their interface (GreedFall asks for UnifiedMessages).
+    let fam = name.strip_prefix("DEPRECATED_").unwrap_or(name).strip_prefix("Get")?;
     GETTER_FAMILIES.iter().position(|f| !f.is_empty() && *f == fam)
 }
 
@@ -322,6 +324,53 @@ extern "C" fn get_steam_id(_this: *mut c_void) -> u64 {
     })
 }
 
+// ISteamAppTicket
+
+/// Where the parts of Valve's ownership ticket are: (SteamID offset, app id
+/// offset, signature offset, signature length). Valve's layout: u32 length
+/// of the signed part (counting itself), u32 version, u64 SteamID at 8,
+/// u32 app id at 16, …; the signature follows the signed part. `None` when
+/// the ticket is not that shape or is not for `appid` and `steam_id`.
+pub fn ticket_parts(t: &[u8], appid: u32, steam_id: u64) -> Option<(u32, u32, u32, u32)> {
+    let len = u32::from_le_bytes(t.get(..4)?.try_into().ok()?) as usize;
+    if len < 20 || len > t.len() {
+        return None;
+    }
+    let sid = u64::from_le_bytes(t.get(8..16)?.try_into().ok()?);
+    let app = u32::from_le_bytes(t.get(16..20)?.try_into().ok()?);
+    (sid == steam_id && app == appid).then_some((8, 16, len as u32, (t.len() - len) as u32))
+}
+
+/// `GetAppOwnershipTicketData(appid, buf, len, *appid_off, *steamid_off,
+/// *sig_off, *sig_len)`: copies Valve's signed ownership ticket for the
+/// launched app (fetched by Hearth at launch) and says where its parts are;
+/// returns its size. 0 for any other app, no ticket, or a small buffer.
+unsafe extern "C" fn get_app_ownership_ticket_data(_this: *mut c_void, appid: u32, buf: *mut c_void, len: u32, appid_off: *mut u32, sid_off: *mut u32, sig_off: *mut u32, sig_len: *mut u32) -> u32 {
+    crate::guard(0, || {
+        answer("ISteamAppTicket::GetAppOwnershipTicketData");
+        let Some(s) = session_static() else { return 0 };
+        if appid != s.appid || !s.owns(appid) {
+            return 0;
+        }
+        let Some(t) = &s.app_ticket else { return 0 };
+        let Some((sid, app, sig, sigl)) = ticket_parts(t, appid, s.steam_id) else { return 0 };
+        if buf.is_null() || (len as usize) < t.len() {
+            return 0;
+        }
+        // SAFETY: the caller's buffer has `len` bytes; out pointers are
+        // the caller's or null.
+        unsafe {
+            std::ptr::copy_nonoverlapping(t.as_ptr(), buf.cast::<u8>(), t.len());
+            for (p, v) in [(appid_off, app), (sid_off, sid), (sig_off, sig), (sig_len, sigl)] {
+                if !p.is_null() {
+                    p.write(v);
+                }
+            }
+        }
+        t.len() as u32
+    })
+}
+
 // ISteamFriends
 
 /// The account's Steam name as Valve sent it at launch, or "" when Hearth
@@ -364,7 +413,7 @@ pub fn implemented(family: &str, name: &str, sig: &str) -> Option<Slot> {
             )
         }
         // Each getter gets its own instance, which only hands out its family.
-        ("ISteamClient", n, s) if n.starts_with("GetISteam") && s.ends_with(GET_UP) && s.starts_with("void ") => return getter_family(n).and_then(getter_slot),
+        ("ISteamClient", n, s) if (n.starts_with("GetISteam") || n.starts_with("DEPRECATED_GetISteam")) && s.ends_with(GET_UP) && s.starts_with("void ") => return getter_family(n).and_then(getter_slot),
         ("ISteamClient" | "ISteamUtils", "RunFrame", "void()") => slot!(no_op as V, V),
         ("ISteamClient" | "ISteamUtils", "GetIPCCallCount", "uint32_t()") => {
             slot!(zero_u32 as U32, U32)
@@ -408,6 +457,10 @@ pub fn implemented(family: &str, name: &str, sig: &str) -> Option<Slot> {
         ("ISteamUser", "GetHSteamUser", "int32_t()") => slot!(get_h_steam_user as I32, I32),
         ("ISteamUser", "BLoggedOn", "int8_t()") => slot!(b_logged_on as I8, I8),
         ("ISteamFriends", "GetPersonaName", "const char *()") => slot!(get_persona_name as Str, Str),
+        ("ISteamAppTicket", "GetAppOwnershipTicketData", "uint32_t(uint32_t, void *, uint32_t, uint32_t *, uint32_t *, uint32_t *, uint32_t *)") => {
+            type T = unsafe extern "C" fn(*mut c_void, u32, *mut c_void, u32, *mut u32, *mut u32, *mut u32, *mut u32) -> u32;
+            slot!(get_app_ownership_ticket_data as T, T)
+        }
         _ => return crate::stats_methods::implemented(family, name, sig),
     })
 }
@@ -754,6 +807,61 @@ mod tests {
             assert_eq!(name(Some(crate::session::Session { persona_name: None, ..crate::session::test_sample() })), "");
             assert_eq!(name(None), "");
             crate::link::forget_online();
+        });
+    }
+
+    /// tk-ticket: only Valve's ticket for the launched app and this account
+    /// is handed out, whole, with the offsets of its parts.
+    #[test]
+    fn ownership_ticket_only_for_launched_app() {
+        crate::with_log(|_| {
+            let call = |appid: u32, len: u32| {
+                let mut buf = vec![0u8; 512];
+                let (mut a, mut b, mut c, mut d) = (9u32, 9u32, 9u32, 9u32);
+                // SAFETY: buffer of `len` <= 512 bytes, valid out pointers.
+                let n = unsafe { get_app_ownership_ticket_data(std::ptr::null_mut(), appid, buf.as_mut_ptr().cast(), len, &mut a, &mut b, &mut c, &mut d) };
+                (n, buf[..n as usize].to_vec(), (a, b, c, d))
+            };
+            let s = crate::session::test_sample();
+            let t = crate::session::test_ticket(2386250, 76561198000000001);
+            *crate::session::TEST_SESSION.lock().unwrap() = Some(s.clone());
+            let (n, bytes, offs) = call(2386250, 512);
+            assert_eq!(n as usize, t.len());
+            assert_eq!(bytes, t);
+            assert_eq!(offs, (16, 8, (t.len() - 128) as u32, 128));
+            assert_eq!(call(440, 512).0, 0, "another app");
+            assert_eq!(call(2386250, t.len() as u32 - 1), (0, vec![], (9, 9, 9, 9)), "small buffer");
+            for bad in [None, Some(crate::session::test_ticket(440, 76561198000000001)), Some(crate::session::test_ticket(2386250, 1)), Some(vec![1, 2, 3])] {
+                *crate::session::TEST_SESSION.lock().unwrap() = Some(crate::session::Session { app_ticket: bad.clone(), ..s.clone() });
+                assert_eq!(call(2386250, 512).0, 0, "{bad:?}");
+            }
+            *crate::session::TEST_SESSION.lock().unwrap() = Some(crate::session::Session { owned: [].into(), ..s.clone() });
+            assert_eq!(call(2386250, 512).0, 0, "not owned");
+            *crate::session::TEST_SESSION.lock().unwrap() = None;
+            assert_eq!(call(2386250, 512).0, 0, "no session");
+            let mut short = t.clone();
+            short[..4].copy_from_slice(&((t.len() + 1) as u32).to_le_bytes());
+            assert_eq!(ticket_parts(&short, 2386250, 76561198000000001), None, "length past the end");
+        });
+    }
+
+    /// dg-deprecated: `DEPRECATED_GetISteamUnifiedMessages` is a real getter
+    /// of its own family only.
+    #[test]
+    fn deprecated_getter_hands_out_its_interface() {
+        crate::with_log(|_| {
+            *crate::session::TEST_SESSION.lock().unwrap() = Some(crate::session::test_sample());
+            assert_eq!(getter_family("DEPRECATED_GetISteamUnifiedMessages"), getter_family("GetISteamUnifiedMessages"));
+            assert!(getter_family("DEPRECATED_GetISteamUnifiedMessages").is_some());
+            assert_eq!(getter_family("DEPRECATED_Foo"), None);
+            let client = object_for("SteamClient017");
+            type G = unsafe extern "C" fn(*mut c_void, i32, i32, *const c_char) -> *mut c_void;
+            // SAFETY: object from object_for; slot exists with this signature.
+            let get: G = unsafe { method(client, "SteamClient017", "DEPRECATED_GetISteamUnifiedMessages") };
+            let um = unsafe { get(client, 1, 1, c"STEAMUNIFIEDMESSAGES_INTERFACE_VERSION001".as_ptr()) };
+            assert!(!um.is_null());
+            assert_eq!(um, object_for("STEAMUNIFIEDMESSAGES_INTERFACE_VERSION001"));
+            assert!(unsafe { get(client, 1, 1, c"SteamUtils009".as_ptr()) }.is_null(), "another family");
         });
     }
 }

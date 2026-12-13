@@ -15,15 +15,17 @@
 //! build_id=12345
 //! online=1
 //! persona_name=Name
+//! app_ticket=<hex>
 //! ```
 //!
 //! `owned` is the launched app, after Hearth's ownership check: Valve's
 //! ownership ticket came back OK (`online=1`), or Valve could not be
 //! reached and the last library sync listed it (`online=0`, Steam's own
 //! offline-mode rule). Without a valid file nothing is owned: Hearth's
-//! client never assumes ownership. `build_id`, `online` and `persona_name`
-//! (the account's Steam name, from Valve) may be absent (0 / offline /
-//! unknown); every other key is required.
+//! client never assumes ownership. `build_id`, `online`, `persona_name`
+//! (the account's Steam name, from Valve) and `app_ticket` (Valve's signed
+//! ownership ticket for the launched app, hex, when Valve was reached) may
+//! be absent (0 / offline / unknown / none); every other key is required.
 
 use std::collections::BTreeSet;
 use std::ffi::CString;
@@ -40,6 +42,21 @@ pub struct Session {
     pub build_id: i32,
     pub online: bool,
     pub persona_name: Option<CString>,
+    pub app_ticket: Option<Vec<u8>>,
+}
+
+/// Largest ownership ticket accepted (Valve's are a few hundred bytes).
+pub const MAX_TICKET: usize = 4096;
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    if s.is_empty() || !s.len().is_multiple_of(2) || s.len() / 2 > MAX_TICKET {
+        return None;
+    }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
 }
 
 impl Session {
@@ -69,6 +86,9 @@ impl Session {
         if let Some(n) = &self.persona_name {
             t.push_str(&format!("persona_name={}\n", s(n)));
         }
+        if let Some(tk) = &self.app_ticket {
+            t.push_str(&format!("app_ticket={}\n", hex(tk)));
+        }
         t
     }
 
@@ -76,7 +96,7 @@ impl Session {
     /// required key, or a string with a NUL makes the whole file invalid.
     pub fn parse(text: &str) -> Option<Session> {
         let mut seen = BTreeSet::new();
-        let (mut appid, mut steam_id, mut owned, mut language, mut languages, mut country, mut install_dir, mut build_id, mut online, mut persona_name) = (None, None, None, None, None, None, None, None, None, None);
+        let (mut appid, mut steam_id, mut owned, mut language, mut languages, mut country, mut install_dir, mut build_id, mut online, mut persona_name, mut app_ticket) = (None, None, None, None, None, None, None, None, None, None, None);
         for line in text.lines() {
             if line.is_empty() {
                 continue;
@@ -101,6 +121,7 @@ impl Session {
                 "country" => country = Some(cs(v)?),
                 "install_dir" => install_dir = Some(cs(v)?),
                 "persona_name" => persona_name = Some(cs(v)?),
+                "app_ticket" => app_ticket = Some(unhex(v)?),
                 "build_id" => build_id = Some(v.parse::<i32>().ok()?),
                 "online" => {
                     online = Some(match v {
@@ -123,6 +144,7 @@ impl Session {
             build_id: build_id.unwrap_or(0),
             online: online.unwrap_or(false),
             persona_name,
+            app_ticket,
         })
     }
 }
@@ -192,7 +214,24 @@ pub fn test_sample() -> Session {
         build_id: 42,
         online: true,
         persona_name: Some(CString::new("Hearth Tester").unwrap()),
+        app_ticket: Some(test_ticket(2386250, 76561198000000001)),
     }
+}
+
+/// A ticket shaped like Valve's: u32 length, version, SteamID, app id, …,
+/// then a 128-byte signature (zeros here).
+#[cfg(test)]
+pub fn test_ticket(appid: u32, steam_id: u64) -> Vec<u8> {
+    let mut t = Vec::new();
+    t.extend(0u32.to_le_bytes());
+    t.extend(4u32.to_le_bytes());
+    t.extend(steam_id.to_le_bytes());
+    t.extend(appid.to_le_bytes());
+    t.extend([0u8; 30]);
+    let len = t.len() as u32;
+    t[..4].copy_from_slice(&len.to_le_bytes());
+    t.extend([0xAB; 128]);
+    t
 }
 
 #[cfg(test)]
@@ -261,6 +300,7 @@ mod tests {
         let none = Session {
             install_dir: None,
             persona_name: None,
+            app_ticket: None,
             owned: BTreeSet::new(),
             ..s.clone()
         };
@@ -282,6 +322,10 @@ mod tests {
             format!("{good}garbage\n"),
             good.replace("country=US", "country=U\0S"),
             format!("{good}persona_name=Again\n"),
+            format!("{good}app_ticket=00\n"),
+            good.replace("app_ticket=", "app_ticket=0"),
+            good.replace("app_ticket=", "app_ticket=zz"),
+            format!("{}app_ticket={}\n", good.lines().filter(|l| !l.starts_with("app_ticket")).map(|l| format!("{l}\n")).collect::<String>(), "00".repeat(MAX_TICKET + 1)),
             good.replace("persona_name=Hearth Tester", "persona_name=Hear\0th"),
         ];
         for b in &bad {
