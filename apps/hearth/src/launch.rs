@@ -577,7 +577,8 @@ async fn run_inner(
         // Hearth's own client and Valve reachable: keep the connection for
         // the game's run.
         if let (Some(_), Some(path), Some(conn)) = (&_session, link_path, conn) {
-            let game_info = crate::steamlink::Game { appid, steam_id: steam_id(paths)?, language: steam_language() };
+            let ticket = _session.as_ref().and_then(|f| f.ticket.clone());
+            let game_info = crate::steamlink::Game { appid, steam_id: steam_id(paths)?, language: steam_language(), app_ticket: ticket };
             let link = match crate::steamlink::start(&path, Arc::new(crate::steamlink::Live::new(conn.clone(), appid)), game_info) {
                 Ok(l) => Some(l),
                 Err(e) => {
@@ -614,7 +615,11 @@ async fn owned_then_session(
 }
 
 /// A written session file; dropping it removes the file.
-pub struct SessionFile(PathBuf);
+pub struct SessionFile {
+    path: PathBuf,
+    /// Valve's ownership ticket written into it (for the link's auth tickets).
+    pub ticket: Option<Vec<u8>>,
+}
 
 impl SessionFile {
     /// Writes the file (mode 0600, replacing an old one); a failed write
@@ -624,7 +629,7 @@ impl SessionFile {
         use std::os::unix::fs::OpenOptionsExt;
         let _ = std::fs::remove_file(path);
         let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
-        let guard = SessionFile(path.to_path_buf());
+        let guard = SessionFile { path: path.to_path_buf(), ticket: s.app_ticket.clone() };
         f.write_all(s.to_text().as_bytes())?;
         f.sync_all()?;
         Ok(guard)
@@ -633,7 +638,7 @@ impl SessionFile {
 
 impl Drop for SessionFile {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        let _ = std::fs::remove_file(&self.path);
     }
 }
 

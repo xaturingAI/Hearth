@@ -1,0 +1,38 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/auth_methods.rs",
+  "find": "    if crate::session::current().is_none() {\n        return 0;\n    }",
+  "replace": "",
+  "why": "ticket without a session"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/auth_methods.rs",
+  "find": "    if buf.is_null() || cap < 0 || ticket.len() > cap as usize {",
+  "replace": "    if buf.is_null() || cap < 0 {",
+  "why": "buffer overrun"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/auth_methods.rs",
+  "find": "    callbacks::post(AUTH_TICKET_RESPONSE, ticket_response(handle, if listed { 1 } else { 2 }));",
+  "replace": "    callbacks::post(AUTH_TICKET_RESPONSE, ticket_response(handle, 1));",
+  "why": "Valve's refusal hidden"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/auth_methods.rs",
+  "find": "    let Some(crc) = TICKETS.lock().unwrap_or_else(|e| e.into_inner()).remove(&handle) else { return };",
+  "replace": "    let Some(crc) = TICKETS.lock().unwrap_or_else(|e| e.into_inner()).get(&handle).copied() else { return };",
+  "why": "cancel sent twice"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/auth_methods.rs",
+  "find": "            \"1\" => true,\n            \"0\" => false,",
+  "replace": "            \"0\" => true,\n            \"1\" => false,",
+  "why": "listed flag inverted"
+ },
+ {
+  "file": "apps/hearth/src/steamlink.rs",
+  "find": "        let Some(own) = g.app_ticket.as_deref() else { return \"authticket\\tfail\\nend\\n\".into() };",
+  "replace": "        let own: &[u8] = g.app_ticket.as_deref().unwrap_or(&[]);",
+  "why": "ticket without ownership ticket"
+ }
+]

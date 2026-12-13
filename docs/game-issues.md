@@ -19,4 +19,5 @@ One row per game the owner reports. **Layer** says where the fix belongs:
 | Farlight 84 | Steam | 2026-12-13 | works from Steam with EAC (owner's test) | anti-cheat games stay on Steam until auth tickets (M4) + owner opt-in | steam | works via Steam |
 | The Elder Scrolls III: Morrowind | Steam 22320 | 2026-12-13 | "Application load error P:0000065432" | no steam_api.dll, so Hearth started it without any Steam client; its DRM wrapper needs one | hearth | fixed: every Steam game started without Steam now gets Hearth's client; owner confirmed it loads |
 | SILENT HILL f | Steam | 2026-12-13 | — | — | — | works (owner) |
-| DARK SOULS II | Steam | 2026-12-13 | "Dark Souls 2 services not available" | online login needs a Steam auth session ticket (`GetAuthSessionTicket`), not made by Hearth's client yet | hearth-client | M4: auth session tickets from Valve |
+| SOMA | Steam | 2026-12-13 | — | — | — | works; a friend saw the account playing SOMA (presence) |
+| DARK SOULS II | Steam 335300 | 2026-12-13 | "Dark Souls 2 services not available" | online login needs an auth session ticket (`GetAuthSessionTicket`) | hearth-client | fixed: Hearth makes the ticket from Valve's token + ownership ticket and registers it; Valve listed it and DS2's server check came back OK (response 0); owner confirmed online works |

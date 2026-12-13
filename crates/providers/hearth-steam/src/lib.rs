@@ -7,6 +7,7 @@
 //! records which account is signed in.
 
 pub mod appinfo;
+pub mod authticket;
 pub mod content;
 pub mod launch_options;
 pub mod library;

@@ -24,6 +24,9 @@ pub struct Game {
     pub appid: u32,
     pub steam_id: u64,
     pub language: String,
+    /// Valve's signed ownership ticket from this launch's check: the last
+    /// part of every auth session ticket.
+    pub app_ticket: Option<Vec<u8>>,
 }
 
 /// Where answers come from: Valve through the connection, or (tests) a
@@ -32,6 +35,10 @@ pub trait Valve: Send + Sync + 'static {
     fn online(&self) -> bool;
     fn stats(&self, g: &Game) -> impl std::future::Future<Output = Option<hearth_steam::stats::UserStats>> + Send;
     fn store(&self, g: &Game, crc: u32, changes: &[(u32, u32)]) -> impl std::future::Future<Output = Option<hearth_steam::stats::Stored>> + Send;
+    /// A new auth session ticket registered with Valve: (ticket, CRC, Valve
+    /// listed it).
+    fn auth_ticket(&self, g: &Game, ownership: &[u8]) -> impl std::future::Future<Output = Option<(Vec<u8>, u32, bool)>> + Send;
+    fn cancel_ticket(&self, g: &Game, crc: u32) -> impl std::future::Future<Output = bool> + Send;
 }
 
 /// Valve through the account's connection. `online` is what the last
@@ -41,6 +48,7 @@ pub struct Live {
     conn: Connection,
     online: Arc<std::sync::atomic::AtomicBool>,
     _probe: tokio::task::JoinHandle<()>,
+    auth: tokio::sync::Mutex<hearth_steam::authticket::AuthTickets>,
 }
 
 impl Live {
@@ -59,7 +67,10 @@ impl Live {
                 }
             }
         });
-        Live { conn, online, _probe: probe }
+        // When a game's server checks one of our tickets, Valve says how
+        // it went (logged: the evidence a ticket worked).
+        hearth_steam::authticket::log_auth_results(conn.clone(), appid);
+        Live { auth: tokio::sync::Mutex::new(hearth_steam::authticket::AuthTickets::new(conn.clone())), conn, online, _probe: probe }
     }
 }
 
@@ -70,6 +81,22 @@ impl Drop for Live {
 }
 
 impl Valve for Live {
+    async fn auth_ticket(&self, g: &Game, ownership: &[u8]) -> Option<(Vec<u8>, u32, bool)> {
+        let mut a = self.auth.lock().await;
+        match a.create(g.appid, ownership).await {
+            Ok((b, listed)) => {
+                tracing::info!(appid = g.appid, listed, tokens_left = a.tokens_left(), "auth session ticket registered with Steam");
+                Some((b.ticket.clone(), b.crc(), listed))
+            }
+            Err(e) => {
+                tracing::warn!(appid = g.appid, "auth session ticket: {e}");
+                None
+            }
+        }
+    }
+    async fn cancel_ticket(&self, g: &Game, crc: u32) -> bool {
+        self.auth.lock().await.cancel(g.appid, crc).await.unwrap_or(false)
+    }
     fn online(&self) -> bool {
         self.online.load(std::sync::atomic::Ordering::Relaxed)
     }
@@ -126,6 +153,17 @@ pub async fn answer(valve: &impl Valve, g: &Game, line: &str) -> String {
             None => Table::default().encode(3),
         };
     }
+    if req == "authticket" {
+        // No ownership ticket from Valve this launch: no auth ticket.
+        let Some(own) = g.app_ticket.as_deref() else { return "authticket\tfail\nend\n".into() };
+        return match valve.auth_ticket(g, own).await {
+            Some((t, crc, listed)) => format!("authticket\t{}\t{crc}\t{}\nend\n", hex(&t), u8::from(listed)),
+            None => "authticket\tfail\nend\n".into(),
+        };
+    }
+    if let Some(crc) = req.strip_prefix("cancelticket\t").and_then(|c| c.parse::<u32>().ok()) {
+        return format!("cancelled\t{}\nend\n", u8::from(valve.cancel_ticket(g, crc).await));
+    }
     if let Some((crc, changes)) = userstats::parse_store(line) {
         return match valve.store(g, crc, &changes).await {
             Some(s) => userstats::encode_stored(s.eresult, s.crc, &s.reverted),
@@ -133,6 +171,10 @@ pub async fn answer(valve: &impl Valve, g: &Game, line: &str) -> String {
         };
     }
     "error\tunknown request\nend\n".into()
+}
+
+fn hex(b: &[u8]) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 /// A peer may talk to the link only if it runs as this user.
@@ -214,6 +256,12 @@ mod tests {
             self.seen.lock().unwrap().push((g.appid, g.steam_id, crc, changes.to_vec()));
             self.stored.clone()
         }
+        async fn auth_ticket(&self, _g: &Game, own: &[u8]) -> Option<(Vec<u8>, u32, bool)> {
+            self.online.then(|| (own.iter().rev().copied().collect(), 0xC0FFEE, true))
+        }
+        async fn cancel_ticket(&self, _g: &Game, crc: u32) -> bool {
+            crc == 0xC0FFEE
+        }
     }
 
     fn ach(bit: u8, name: &str) -> AchDef {
@@ -238,7 +286,7 @@ mod tests {
     }
 
     fn game() -> Game {
-        Game { appid: 2386250, steam_id: 76561198000000001, language: "english".into() }
+        Game { appid: 2386250, steam_id: 76561198000000001, language: "english".into(), app_ticket: Some(vec![1, 2, 0xAB]) }
     }
 
     /// lk-table: Valve's stats become exactly the table the game reads:
@@ -274,6 +322,12 @@ mod tests {
             assert_eq!(userstats::decode_stored(&st), Some((1, 43, vec![(1, 9)])));
             assert_eq!(*f.seen.lock().unwrap(), vec![(2386250, 76561198000000001, 42, vec![(1, 10), (3, 0b100101)])]);
             assert_eq!(answer(&f, &g, "bogus\n").await, "error\tunknown request\nend\n");
+            assert_eq!(answer(&f, &g, "authticket\n").await, format!("authticket\tab0201\t{}\t1\nend\n", 0xC0FFEE));
+            assert_eq!(answer(&f, &g, &format!("cancelticket\t{}\n", 0xC0FFEE)).await, "cancelled\t1\nend\n");
+            assert_eq!(answer(&f, &g, "cancelticket\t5\n").await, "cancelled\t0\nend\n");
+            assert_eq!(answer(&f, &g, "cancelticket\tx\n").await, "error\tunknown request\nend\n");
+            let no_ticket = Game { app_ticket: None, ..g.clone() };
+            assert_eq!(answer(&f, &no_ticket, "authticket\n").await, "authticket\tfail\nend\n", "no ownership ticket, no auth ticket");
             assert_eq!(answer(&f, &g, "store\tx\n").await, "error\tunknown request\nend\n");
             let off = Fake { online: false, stats: None, stored: None, seen: Mutex::new(vec![]) };
             assert_eq!(answer(&off, &g, "hello\n").await, "hello\t0\nend\n");

@@ -26,6 +26,7 @@
 //! into the bridge or the game (a test makes each one panic on purpose).
 
 #[rustfmt::skip]
+pub mod auth_methods;
 pub mod callbacks;
 pub mod generated;
 pub mod home;
@@ -376,6 +377,7 @@ pub(crate) fn with_log<T>(f: impl FnOnce(&std::path::Path) -> T) -> T {
     stubs::reset_logged();
     callbacks::reset();
     stats_methods::reset();
+    auth_methods::reset();
     *link::TEST_LINK.lock().unwrap() = None;
     let r = f(&log);
     *TEST_LOG.lock().unwrap() = None;

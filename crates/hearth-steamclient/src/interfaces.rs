@@ -467,7 +467,7 @@ pub fn implemented(family: &str, name: &str, sig: &str) -> Option<Slot> {
             type T = unsafe extern "C" fn(*mut c_void, u32, *mut c_void, u32, *mut u32, *mut u32, *mut u32, *mut u32) -> u32;
             slot!(get_app_ownership_ticket_data as T, T)
         }
-        _ => return crate::stats_methods::implemented(family, name, sig),
+        _ => return crate::stats_methods::implemented(family, name, sig).or_else(|| crate::auth_methods::implemented(family, name, sig)),
     })
 }
 

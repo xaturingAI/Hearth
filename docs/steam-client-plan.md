@@ -256,3 +256,18 @@ forces an achievement unlock on the real account.
   `<prefix>/lib/hearth/` (installed: `~/.local/lib/hearth/libhearth_steamclient.so`,
   from `cargo build --release -p hearth-steamclient`).
 - Games get the language set in the Steam client (`~/.steam/registry.vdf`).
+
+## M4 part 1 + M5 result (2026-12-13)
+
+- **Steam DRM wrapper (M5)**: `ISteamAppTicket::GetAppOwnershipTicketData`
+  answers with Valve's signed ownership ticket from the launch check (DS3,
+  FF8, GreedFall, Morrowind start). Every Steam game started without Steam
+  now gets Hearth's client (wrappers without steam_api.dll: Morrowind).
+- **DLC**: each DLC from the app info is checked with Valve at launch;
+  installed = owned + depots in Steam's manifest (DS3: 506970, 506971).
+- **Auth session tickets (M4)**: `GetAuthSessionTicket` = Valve's game
+  connect token + session header + ownership ticket, registered with
+  `CMsgClientAuthList` (Valve acks its CRC); `CancelAuthTicket` drops it.
+  Live: Dark Souls 2 online works; Valve reported its server's check OK.
+- Left in M4: Steam Cloud (FF8 "Remote sync"), web API tickets
+  (`GetAuthTicketForWebApi`), encrypted app tickets.

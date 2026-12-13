@@ -1,0 +1,21 @@
+$ cargo test -q -p hearth-steam --lib authticket
+mutate m4-authticket
+files crates/providers/hearth-steam/src/authticket.rs
+planted 6 edits from the list you wrote.
+killed    6. The check failed on a planted defect.
+survived  0. The check passed with the defect in place.
+invalid   0. The edit left code that does not parse, so it was not run.
+score     6 of 6 caught of the defects that ran, 100%.
+
+What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
+A count is about the defects planted and says nothing about the ones that were not.
+Edits are single and come from a fixed list, so a defect that needs two is not measured.
+The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
+
+every defect
+  killed    crates/providers/hearth-steam/src/authticket.rs:34  edit: wrong CRC polynomial. exit 101
+  killed    crates/providers/hearth-steam/src/authticket.rs:59  edit: header length big-endian. exit 101
+  killed    crates/providers/hearth-steam/src/authticket.rs:60  edit: IP in the wrong slot. exit 101
+  killed    crates/providers/hearth-steam/src/authticket.rs:66  edit: CRC over the whole ticket. exit 101
+  killed    crates/providers/hearth-steam/src/authticket.rs:174  edit: sequence does not advance. exit 101
+  killed    crates/providers/hearth-steam/src/authticket.rs:170  edit: cancel forgets the app. exit 101

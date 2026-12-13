@@ -1,0 +1,21 @@
+$ cargo test -q -p hearth-steamclient --lib auth_methods && cargo test -q -p hearth --bin hearth steamlink
+mutate m4-auth-methods
+files crates/hearth-steamclient/src/auth_methods.rs, apps/hearth/src/steamlink.rs
+planted 6 edits from the list you wrote.
+killed    6. The check failed on a planted defect.
+survived  0. The check passed with the defect in place.
+invalid   0. The edit left code that does not parse, so it was not run.
+score     6 of 6 caught of the defects that ran, 100%.
+
+What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
+A count is about the defects planted and says nothing about the ones that were not.
+Edits are single and come from a fixed list, so a defect that needs two is not measured.
+The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
+
+every defect
+  killed    crates/hearth-steamclient/src/auth_methods.rs:69  edit: ticket without a session. exit 101
+  killed    crates/hearth-steamclient/src/auth_methods.rs:73  edit: buffer overrun. exit 101
+  killed    crates/hearth-steamclient/src/auth_methods.rs:89  edit: Valve's refusal hidden. exit 101
+  killed    crates/hearth-steamclient/src/auth_methods.rs:96  edit: cancel sent twice. exit 101
+  killed    crates/hearth-steamclient/src/auth_methods.rs:49  edit: listed flag inverted. exit 101
+  killed    apps/hearth/src/steamlink.rs:158  edit: ticket without ownership ticket. exit 101

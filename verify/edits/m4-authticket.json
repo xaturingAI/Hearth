@@ -1,0 +1,38 @@
+[
+ {
+  "file": "crates/providers/hearth-steam/src/authticket.rs",
+  "find": "            crc = if crc & 1 != 0 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };",
+  "replace": "            crc = if crc & 1 != 0 { (crc >> 1) ^ 0x04C1_1DB7 } else { crc >> 1 };",
+  "why": "wrong CRC polynomial"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/authticket.rs",
+  "find": "    t.extend(24u32.to_le_bytes());",
+  "replace": "    t.extend(24u32.to_be_bytes());",
+  "why": "header length big-endian"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/authticket.rs",
+  "find": "    for v in [1u32, 2, public_ipv4, 0, ms_since_connect, count] {",
+  "replace": "    for v in [1u32, 2, 0, public_ipv4, ms_since_connect, count] {",
+  "why": "IP in the wrong slot"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/authticket.rs",
+  "find": "    Built { auth_part: t[..auth_len].to_vec(), ticket: t }",
+  "replace": "    Built { auth_part: t.clone(), ticket: t }",
+  "why": "CRC over the whole ticket"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/authticket.rs",
+  "find": "    m.set_message_sequence(seq_me + 1);",
+  "replace": "    m.set_message_sequence(seq_me);",
+  "why": "sequence does not advance"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/authticket.rs",
+  "find": "    apps.push(appid);\n",
+  "replace": "",
+  "why": "cancel forgets the app"
+ }
+]
