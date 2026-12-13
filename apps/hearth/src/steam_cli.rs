@@ -93,6 +93,39 @@ pub fn playing(ctx: &Context, appid: u32) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `hearth steam stats <appid>`: Valve's stats for this account and app,
+/// and whether the game-side table reads back (debug).
+pub fn stats(ctx: &Context, appid: u32) -> anyhow::Result<()> {
+    let a = current(ctx)?.ok_or_else(|| anyhow::anyhow!("no signed-in Steam account"))?;
+    let name = a.display_name.unwrap_or_default();
+    let auth = SteamAuth::new(ctx.secrets.clone());
+    let rt = tokio::runtime::Runtime::new()?;
+    let u = rt.block_on(async move {
+        let conn = auth.session(&name).await?;
+        hearth_steam::stats::get_user_stats(&conn, appid, u64::from(conn.steam_id()), &crate::launch::steam_language()).await
+    })?;
+    println!("result {}  crc {}  stats {}  achievements {}", u.eresult, u.crc, u.defs.len(), u.defs.iter().map(|d| d.bits.len()).sum::<usize>());
+    let t = crate::steamlink::table_from(&u);
+    let text = t.encode(u.eresult);
+    match hearth_steamclient::userstats::Table::decode(&text) {
+        Some(_) => println!("the game's client reads it: ok ({} bytes)", text.len()),
+        None => {
+            println!("the game's client REFUSES it; first bad line:");
+            let mut ok = String::new();
+            for l in text.lines() {
+                let try_text = format!("{ok}{l}\nend\n");
+                if l != "end" && hearth_steamclient::userstats::Table::decode(&try_text).is_none() {
+                    println!("  {l}");
+                    break;
+                }
+                ok.push_str(l);
+                ok.push('\n');
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `hearth steam install|verify <game>`: download without the Steam client.
 pub fn install(ctx: &Context, query: &str, library: Option<std::path::PathBuf>) -> anyhow::Result<()> {
     use crate::steam_install::{self, Event, Job};

@@ -311,6 +311,9 @@ enum SteamAction {
     /// Debug: tell Steam this account plays an app; print what Steam shows.
     #[command(hide = true)]
     Playing { appid: u32 },
+    /// Debug: fetch a game's stats from Steam and check Hearth reads them.
+    #[command(hide = true)]
+    Stats { appid: u32 },
 }
 
 fn main() -> anyhow::Result<()> {
@@ -342,6 +345,7 @@ fn main() -> anyhow::Result<()> {
                 SteamAction::Install { game, library } => steam_cli::install(&ctx, &game, library),
                 SteamAction::Verify { game } => steam_cli::install(&ctx, &game, None),
                 SteamAction::Playing { appid } => steam_cli::playing(&ctx, appid),
+                SteamAction::Stats { appid } => steam_cli::stats(&ctx, appid),
             }
         }
         Some(Command::Epic { action }) => {
