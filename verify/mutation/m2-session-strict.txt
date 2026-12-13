@@ -13,10 +13,10 @@ Edits are single and come from a fixed list, so a defect that needs two is not m
 The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
 
 every defect
-  killed    crates/hearth-steamclient/src/session.rs:80  edit: appid 0 accepted. exit 101
-  killed    crates/hearth-steamclient/src/session.rs:85  edit: owned 0 accepted. exit 101
-  killed    crates/hearth-steamclient/src/session.rs:101  edit: unknown keys accepted. exit 101
-  killed    crates/hearth-steamclient/src/session.rs:75  edit: duplicate keys accepted. exit 101
-  killed    crates/hearth-steamclient/src/session.rs:98  edit: bad online accepted. exit 101
-  killed    crates/hearth-steamclient/src/session.rs:110  edit: country optional. exit 101
-  killed    crates/hearth-steamclient/src/session.rs:74  edit: garbage lines skipped. exit 101
+  killed    crates/hearth-steamclient/src/session.rs:119  edit: appid 0 accepted. exit 101
+  killed    crates/hearth-steamclient/src/session.rs:123  edit: owned 0 accepted. exit 101
+  killed    crates/hearth-steamclient/src/session.rs:149  edit: unknown keys accepted. exit 101
+  killed    crates/hearth-steamclient/src/session.rs:114  edit: duplicate keys accepted. exit 101
+  killed    crates/hearth-steamclient/src/session.rs:146  edit: bad online accepted. exit 101
+  killed    crates/hearth-steamclient/src/session.rs:158  edit: country optional. exit 101
+  killed    crates/hearth-steamclient/src/session.rs:113  edit: garbage lines skipped. exit 101

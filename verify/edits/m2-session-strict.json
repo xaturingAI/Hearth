@@ -7,8 +7,8 @@
  },
  {
   "file": "crates/hearth-steamclient/src/session.rs",
-  "find": "set.insert(a.parse::<u32>().ok().filter(|a| *a != 0)?);",
-  "replace": "set.insert(a.parse::<u32>().ok()?);",
+  "find": "for a in v.split(',').filter(|a| !a.is_empty()) {\n                        set.insert(a.parse::<u32>().ok().filter(|a| *a != 0)?);",
+  "replace": "for a in v.split(',').filter(|a| !a.is_empty()) {\n                        set.insert(a.parse::<u32>().ok()?);",
   "why": "owned 0 accepted"
  },
  {

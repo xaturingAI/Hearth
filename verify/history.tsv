@@ -756,3 +756,70 @@ ts	id	event	commit	hash	note	result
 2026-12-13T07:20:52Z	m2-hearth-session	sync	911ef12	eecb755946fc9144	launch.rs gained store hand-off links (link_handler, registry_handler, full_link) for games without a program entry; ownership/session/runtime-dir behaviour unchanged	holds
 2026-12-13T07:20:53Z	m2-runtime-dir	run	911ef12	eecb755946fc9144	exit 0, 0.9 s	holds
 2026-12-13T07:20:54Z	m2-runtime-dir	sync	911ef12	eecb755946fc9144	launch.rs gained store hand-off links (link_handler, registry_handler, full_link) for games without a program entry; ownership/session/runtime-dir behaviour unchanged	holds
+2026-12-13T07:37:09Z	sc-answers-nothing	run	a816e1b	45cc01a6261cc5cc	exit 0, 0.2 s	holds
+2026-12-13T07:37:09Z	sc-never-unwinds	run	a816e1b	45cc01a6261cc5cc	exit 0, 0.2 s	holds
+2026-12-13T07:37:09Z	sc-log-roundtrip	run	a816e1b	45cc01a6261cc5cc	exit 0, 0.2 s	holds
+2026-12-13T07:37:09Z	sc-interface-summary	run	a816e1b	45cc01a6261cc5cc	exit 0, 0.2 s	holds
+2026-12-13T07:37:10Z	sh-points-at-hearth	run	a816e1b	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T07:37:10Z	sh-real-untouched	run	a816e1b	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T07:37:10Z	sh-refuses-missing-lib	run	a816e1b	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T07:37:10Z	sh-stays-current	run	a816e1b	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T07:37:10Z	sc-lines-whole	run	a816e1b	45cc01a6261cc5cc	exit 0, 0.2 s	holds
+2026-12-13T07:37:11Z	sh-skips-replaced	run	a816e1b	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T07:37:11Z	sh-concurrent	run	a816e1b	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T07:37:11Z	m2-tables-match	run	a816e1b	41c4c73a1d221fc0	exit 0, 0.2 s	holds
+2026-12-13T07:37:11Z	m2-stub-identity	run	a816e1b	a48edba8459ff986	exit 0, 0.5 s	holds
+2026-12-13T07:37:12Z	m2-vtable-swap	run	a816e1b	f024efa4b91206dd	exit 0, 0.2 s	holds
+2026-12-13T07:37:12Z	m2-objects	run	a816e1b	e1a516d39b6d17a6	exit 0, 0.2 s	holds
+2026-12-13T07:37:12Z	m2-ownership	run	a816e1b	0c6a73cc238f9f9b	exit 0, 0.2 s	holds
+2026-12-13T07:37:12Z	m2-session-strict	run	a816e1b	7b4e15d73879d6cc	exit 0, 0.2 s	holds
+2026-12-13T07:37:13Z	m2-hearth-session	run	a816e1b	eecb755946fc9144	exit 0, 13.2 s	holds
+2026-12-13T07:37:26Z	m2-runtime-dir	run	a816e1b	eecb755946fc9144	exit 0, 0.5 s	holds
+2026-12-13T07:37:26Z	m2-getter-family	run	a816e1b	f024efa4b91206dd	exit 0, 0.2 s	holds
+2026-12-13T07:37:26Z	m2-session-load	run	a816e1b	7b4e15d73879d6cc	exit 0, 0.2 s	holds
+2026-12-13T07:37:27Z	m2-abi-cpp	run	a816e1b	e6b85a740856b69b	exit 0, 0.7 s	holds
+2026-12-13T07:37:27Z	m3-schema	run	a816e1b	13a092efc9dcd770	exit 0, 0.3 s	holds
+2026-12-13T07:37:28Z	m3-callbacks	run	a816e1b	b2311a5febdf8919	exit 0, 0.2 s	holds
+2026-12-13T07:37:28Z	m3-wire	run	a816e1b	5f6de1f636cdff90	exit 0, 0.2 s	holds
+2026-12-13T07:37:28Z	m3-link-client	run	a816e1b	cd1636a8158eba5d	exit 0, 0.2 s	holds
+2026-12-13T07:37:28Z	m3-stats-methods	run	a816e1b	c7a11976d8fe1f4b	exit 0, 0.3 s	holds
+2026-12-13T07:37:29Z	m3-link-server	run	a816e1b	2d3053b1deb7eda9	exit 0, 0.7 s	holds
+2026-12-13T07:37:29Z	m3-presence	run	a816e1b	2ef408ff0765de60	exit 0, 0.3 s	holds
+2026-12-13T07:37:29Z	m3-logged-on	run	a816e1b	f024efa4b91206dd	exit 0, 0.2 s	holds
+2026-12-13T07:37:30Z	m3-abi-stats	run	a816e1b	bfd40fc4c30fec27	exit 0, 0.6 s	holds
+2026-12-13T07:37:30Z	m4-ticket	run	a816e1b	0c6a73cc238f9f9b	exit 0, 0.2 s	holds
+2026-12-13T07:37:31Z	m4-dlc	run	a816e1b	0686e7e035d9bcf4	exit 0, 0.5 s	holds
+2026-12-13T07:37:31Z	m4-deprecated-getter	run	a816e1b	f024efa4b91206dd	exit 0, 0.2 s	holds
+2026-12-13T07:37:31Z	m4-authticket	run	a816e1b	a9d5d1c81f6d0a9b	exit 0, 0.3 s	holds
+2026-12-13T07:37:32Z	m4-auth-methods	run	a816e1b	cd44c2e4550564fc	exit 0, 0.7 s	holds
+2026-12-13T07:37:32Z	m4-encticket	run	a816e1b	cd44c2e4550564fc	exit 0, 0.6 s	holds
+2026-12-13T07:37:45Z	m2-tables-match	run	a816e1b	41c4c73a1d221fc0	exit 0, 0.2 s	holds
+2026-12-13T07:37:46Z	m2-tables-match	sync	a816e1b	41c4c73a1d221fc0	generated tables: const char * methods now have the Str kind (stub returns an empty string, never null); interface families, slots, order and real methods unchanged	holds
+2026-12-13T07:37:46Z	m2-stub-identity	run	a816e1b	a48edba8459ff986	exit 0, 0.5 s	holds
+2026-12-13T07:37:46Z	m2-stub-identity	sync	a816e1b	a48edba8459ff986	generated tables: const char * methods now have the Str kind (stub returns an empty string, never null); interface families, slots, order and real methods unchanged	holds
+2026-12-13T07:37:47Z	m2-vtable-swap	run	a816e1b	f024efa4b91206dd	exit 0, 0.2 s	holds
+2026-12-13T07:37:47Z	m2-vtable-swap	sync	a816e1b	f024efa4b91206dd	generated tables: const char * methods now have the Str kind (stub returns an empty string, never null); interface families, slots, order and real methods unchanged	holds
+2026-12-13T07:37:47Z	m2-objects	run	a816e1b	e1a516d39b6d17a6	exit 0, 0.2 s	holds
+2026-12-13T07:37:48Z	m2-objects	sync	a816e1b	e1a516d39b6d17a6	generated tables: const char * methods now have the Str kind (stub returns an empty string, never null); interface families, slots, order and real methods unchanged	holds
+2026-12-13T07:37:48Z	m2-ownership	run	a816e1b	0c6a73cc238f9f9b	exit 0, 0.2 s	holds
+2026-12-13T07:37:48Z	m2-ownership	sync	a816e1b	0c6a73cc238f9f9b	generated tables: const char * methods now have the Str kind (stub returns an empty string, never null); interface families, slots, order and real methods unchanged	holds
+2026-12-13T07:37:48Z	m2-getter-family	run	a816e1b	f024efa4b91206dd	exit 0, 0.2 s	holds
+2026-12-13T07:37:49Z	m2-getter-family	sync	a816e1b	f024efa4b91206dd	generated tables: const char * methods now have the Str kind (stub returns an empty string, never null); interface families, slots, order and real methods unchanged	holds
+2026-12-13T07:37:49Z	m2-abi-cpp	run	a816e1b	e6b85a740856b69b	exit 0, 0.6 s	holds
+2026-12-13T07:37:50Z	m2-abi-cpp	sync	a816e1b	e6b85a740856b69b	generated tables: const char * methods now have the Str kind (stub returns an empty string, never null); interface families, slots, order and real methods unchanged	holds
+2026-12-13T07:37:50Z	m3-logged-on	run	a816e1b	f024efa4b91206dd	exit 0, 0.2 s	holds
+2026-12-13T07:37:50Z	m3-logged-on	sync	a816e1b	f024efa4b91206dd	generated tables: const char * methods now have the Str kind (stub returns an empty string, never null); interface families, slots, order and real methods unchanged	holds
+2026-12-13T07:37:51Z	m4-ticket	run	a816e1b	0c6a73cc238f9f9b	exit 0, 0.2 s	holds
+2026-12-13T07:37:51Z	m4-ticket	sync	a816e1b	0c6a73cc238f9f9b	generated tables: const char * methods now have the Str kind (stub returns an empty string, never null); interface families, slots, order and real methods unchanged	holds
+2026-12-13T07:37:51Z	m4-dlc	run	a816e1b	0686e7e035d9bcf4	exit 0, 0.5 s	holds
+2026-12-13T07:37:52Z	m4-dlc	sync	a816e1b	0686e7e035d9bcf4	generated tables: const char * methods now have the Str kind (stub returns an empty string, never null); interface families, slots, order and real methods unchanged	holds
+2026-12-13T07:37:52Z	m4-deprecated-getter	run	a816e1b	f024efa4b91206dd	exit 0, 0.2 s	holds
+2026-12-13T07:37:52Z	m4-deprecated-getter	sync	a816e1b	f024efa4b91206dd	generated tables: const char * methods now have the Str kind (stub returns an empty string, never null); interface families, slots, order and real methods unchanged	holds
+2026-12-13T07:38:28Z	m2-stub-identity	mutate	a816e1b	a48edba8459ff986	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/m2-stub-identity.txt	killed 7 of 7
+2026-12-13T07:39:23Z	m2-tables-match	mutate	a816e1b	41c4c73a1d221fc0	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/m2-tables-match.txt	killed 3 of 3
+2026-12-13T07:40:00Z	m2-stub-identity	mutate	a816e1b	a48edba8459ff986	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/m2-stub-identity.txt	killed 7 of 7
+2026-12-13T07:40:20Z	m2-vtable-swap	mutate	a816e1b	f024efa4b91206dd	killed 4, survived 0, invalid 0. 4 planted. Report in verify/mutation/m2-vtable-swap.txt	killed 4 of 4
+2026-12-13T07:40:55Z	m2-ownership	mutate	a816e1b	0c6a73cc238f9f9b	killed 10, survived 0, invalid 0. 10 planted. Report in verify/mutation/m2-ownership.txt	killed 10 of 10
+2026-12-13T07:41:23Z	m2-session-strict	mutate	a816e1b	7b4e15d73879d6cc	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/m2-session-strict.txt	killed 7 of 7
+2026-12-13T07:48:09Z	m2-hearth-session	mutate	a816e1b	eecb755946fc9144	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/m2-hearth-session.txt	killed 7 of 7
+2026-12-13T07:48:27Z	m2-getter-family	mutate	a816e1b	f024efa4b91206dd	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/m2-getter-family.txt	killed 3 of 3

@@ -1,6 +1,12 @@
 [
  {
   "file": "crates/hearth-steamclient/src/stubs.rs",
+  "find": "    hit(I, S);\n    EMPTY.as_ptr()",
+  "replace": "    hit(I, S);\n    std::ptr::null()",
+  "why": "text stub returns null"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stubs.rs",
   "find": "crate::record(\"Call\", Some(&format!(\"{}::{}\", iface.version, iface.methods[s].name)));",
   "replace": "crate::record(\"Call\", Some(&format!(\"{}::{}\", iface.version, iface.methods[0].name)));",
   "why": "logs the wrong method"

@@ -1,8 +1,8 @@
 [
  {
   "file": "crates/hearth-steamclient/src/interfaces.rs",
-  "find": "n, s) if n.starts_with(\"GetISteam\") && s.ends_with(GET_UP) && s.starts_with(\"void \") => return",
-  "replace": "n, s) if n.starts_with(\"GetISteam\") && s.starts_with(\"void \") => return",
+  "find": "n.starts_with(\"DEPRECATED_GetISteam\")) && s.ends_with(GET_UP) && s.starts_with(\"void \") => return",
+  "replace": "n.starts_with(\"DEPRECATED_GetISteam\")) && s.starts_with(\"void \") => return",
   "why": "GetISteam with any args gets the 3-arg method"
  },
  {

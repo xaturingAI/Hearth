@@ -58,11 +58,5 @@
   "find": "        if buf.is_null() || (len as usize) < bytes.len() {",
   "replace": "        if buf.is_null() || (len as usize) < bytes.len() - 1 {",
   "why": "buffer overrun by one"
- },
- {
-  "file": "crates/hearth-steamclient/src/interfaces.rs",
-  "find": "extern \"C\" fn b_logged_on(_this: *mut c_void) -> i8 {\n    crate::guard(0, || 0)",
-  "replace": "extern \"C\" fn b_logged_on(_this: *mut c_void) -> i8 {\n    crate::guard(0, || i8::from(session_static().is_some()))",
-  "why": "logged on without a live connection"
  }
 ]

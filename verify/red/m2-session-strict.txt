@@ -1,9 +1,9 @@
 # made by 100x verify mutate
 # command: cargo test -q -p hearth-steamclient --lib session_round_trips_and_rejects_bad_files
-# defect: crates/hearth-steamclient/src/session.rs:80 edit: appid 0 accepted
+# defect: crates/hearth-steamclient/src/session.rs:119 edit: appid 0 accepted
 # exit: 101
-# digest: 416be691e52fae16
-FAIL  m2-session-strict. a planted defect made the check fail at crates/hearth-steamclient/src/session.rs:80: edit: appid 0 accepted (exit 101)
+# digest: 804a2fdea6cb4234
+FAIL  m2-session-strict. a planted defect made the check fail at crates/hearth-steamclient/src/session.rs:119: edit: appid 0 accepted (exit 101)
 running 1 test
 session::tests::session_round_trips_and_rejects_bad_files --- FAILED
 
@@ -11,9 +11,9 @@ failures:
 
 ---- session::tests::session_round_trips_and_rejects_bad_files stdout ----
 
-thread 'session::tests::session_round_trips_and_rejects_bad_files' (278109) panicked at crates/hearth-steamclient/src/session.rs:193:13:
-assertion `left == right` failed: "appid=0\nsteam_id=76561198000000001\nowned=2386250\nlanguage=english\nlanguages=english,french\ncountry=US\nbuild_id=42\nonline=1\ninstall_dir=/games/It gets so lonely here\n"
-  left: Some(Session { appid: 0, steam_id: 76561198000000001, owned: {2386250}, language: "english", languages: "english,french", country: "US", install_dir: Some("/games/It gets so lonely here"), build_id: 42, online: true })
+thread 'session::tests::session_round_trips_and_rejects_bad_files' (739664) panicked at crates/hearth-steamclient/src/session.rs:354:13:
+assertion `left == right` failed: "appid=0\nsteam_id=76561198000000001\nowned=2386250\nlanguage=english\nlanguages=english,french\ncountry=US\nbuild_id=42\nonline=1\ninstall_dir=/games/It gets so lonely here\npersona_name=Hearth Tester\ndlc_installed=506970\napp_ticket=3200000004000000014c5e02010010014a692400000000000000000000000000000000000000000000000000000000000000abababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababababab\n"
+  left: Some(Session { appid: 0, steam_id: 76561198000000001, owned: {2386250}, language: "english", languages: "english,french", country: "US", install_dir: Some("/games/It gets so lonely here"), build_id: 42, online: true, persona_name: Some("Hearth Tester"), app_ticket: Some([50, 0, 0, 0, 4, 0, 0, 0, 1, 76, 94, 2, 1, 0, 16, 1, 74, 105, 36, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171]), dlc_installed: {506970} })
  right: None
 note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 
@@ -21,6 +21,6 @@ note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
 failures:
     session::tests::session_round_trips_and_rejects_bad_files
 
-test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 16 filtered out; finished in 0.00s
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.00s
 
 error: test failed, to rerun pass `-p hearth-steamclient --lib`

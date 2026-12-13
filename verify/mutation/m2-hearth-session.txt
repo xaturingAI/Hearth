@@ -13,10 +13,10 @@ Edits are single and come from a fixed list, so a defect that needs two is not m
 The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
 
 every defect
-  killed    apps/hearth/src/launch.rs:591  edit: session after a refusal. exit 101
-  killed    apps/hearth/src/launch.rs:606  edit: extra app owned. exit 101
-  killed    apps/hearth/src/launch.rs:611  edit: offline reported online. exit 101
-  killed    apps/hearth/src/launch.rs:473  edit: session file readable by others. exit 101
-  killed    apps/hearth/src/launch.rs:481  edit: file not removed. exit 101
-  killed    apps/hearth/src/launch.rs:457  edit: written before the check. exit 101
-  killed    apps/hearth/src/launch.rs:595  edit: line break in path accepted. exit 101
+  killed    apps/hearth/src/launch.rs:895  edit: session after a refusal. exit 101
+  killed    apps/hearth/src/launch.rs:910  edit: extra app owned. exit 101
+  killed    apps/hearth/src/launch.rs:915  edit: offline reported online. exit 101
+  killed    apps/hearth/src/launch.rs:703  edit: session file readable by others. exit 101
+  killed    apps/hearth/src/launch.rs:711  edit: file not removed. exit 101
+  killed    apps/hearth/src/launch.rs:683  edit: written before the check. exit 101
+  killed    apps/hearth/src/launch.rs:899  edit: line break in path accepted. exit 101

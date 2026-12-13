@@ -1,8 +1,8 @@
 [
  {
   "file": "crates/hearth-steamclient/src/interfaces.rs",
-  "find": "    if !family.is_empty() && crate::generated::IFACES[i].family != family {",
-  "replace": "    if false && crate::generated::IFACES[i].family != family {",
+  "find": "    if !family.is_empty() && iface.family != family {",
+  "replace": "    if false && iface.family != family {",
   "why": "getter hands out any family"
  },
  {

@@ -4,6 +4,8 @@
 //! a struct returned through memory has its hidden pointer before `this`):
 //!
 //! - `int`:   0 in RAX (integers, pointers, bools, `void`, 8-byte structs);
+//! - `str`:   a pointer to an empty C string in RAX (`const char *`: Steam
+//!   never returns null text, and games read it without checking);
 //! - `float`: 0.0 in XMM0;
 //! - `pair`:  a 16-byte all-integer struct, 0 in RAX and RDX;
 //! - `sret`:  a struct of `N` bytes returned through memory: the hidden
@@ -54,6 +56,14 @@ extern "C" fn stub_int<const I: usize, const S: usize>() -> u64 {
     0
 }
 
+/// The empty string every unanswered text method returns.
+pub static EMPTY: &std::ffi::CStr = c"";
+
+extern "C" fn stub_str<const I: usize, const S: usize>() -> *const std::ffi::c_char {
+    hit(I, S);
+    EMPTY.as_ptr()
+}
+
 extern "C" fn stub_float<const I: usize, const S: usize>() -> f32 {
     hit(I, S);
     0.0
@@ -77,6 +87,11 @@ pub const fn int<const I: usize, const S: usize>() -> Slot {
     // SAFETY: only stored in a vtable and called through the same ABI the
     // caller expects for an integer-returning method (arguments unread).
     Slot(unsafe { std::mem::transmute::<extern "C" fn() -> u64, unsafe extern "C" fn()>(stub_int::<I, S>) })
+}
+
+pub const fn str<const I: usize, const S: usize>() -> Slot {
+    // SAFETY: as above, a pointer in RAX for a `const char *` method.
+    Slot(unsafe { std::mem::transmute::<extern "C" fn() -> *const std::ffi::c_char, unsafe extern "C" fn()>(stub_str::<I, S>) })
 }
 
 pub const fn float<const I: usize, const S: usize>() -> Slot {

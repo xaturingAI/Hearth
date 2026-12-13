@@ -22,6 +22,8 @@ use std::sync::Mutex;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ret {
     Int,
+    /// `const char *`: never null.
+    Str,
     Float,
     Pair,
     /// Returned through memory; the struct's size in bytes.
@@ -580,6 +582,11 @@ mod tests {
                     unsafe {
                         match m.ret {
                             Ret::Int => assert_eq!(std::mem::transmute::<unsafe extern "C" fn(), extern "C" fn() -> u64>(raw)(), 0),
+                            Ret::Str => {
+                                let p = std::mem::transmute::<unsafe extern "C" fn(), extern "C" fn() -> *const std::ffi::c_char>(raw)();
+                                assert!(!p.is_null(), "{}::{} returned null text", iface.version, m.name);
+                                assert_eq!(CStr::from_ptr(p).to_bytes(), b"");
+                            }
                             Ret::Float => assert_eq!(std::mem::transmute::<unsafe extern "C" fn(), extern "C" fn() -> f32>(raw)(), 0.0),
                             Ret::Pair => {
                                 let p = std::mem::transmute::<unsafe extern "C" fn(), extern "C" fn() -> crate::stubs::Pair>(raw)();

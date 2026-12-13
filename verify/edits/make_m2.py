@@ -14,6 +14,7 @@ sets={
  e(G,'pub const METHOD_COUNT: usize = 6571;','pub const METHOD_COUNT: usize = 6570;','count wrong'),
 ],
 "m2-stub-identity":[
+ e('crates/hearth-steamclient/src/stubs.rs','    hit(I, S);\n    EMPTY.as_ptr()','    hit(I, S);\n    std::ptr::null()','text stub returns null'),
  e(ST,'crate::record("Call", Some(&format!("{}::{}", iface.version, iface.methods[s].name)));','crate::record("Call", Some(&format!("{}::{}", iface.version, iface.methods[0].name)));','logs the wrong method'),
  e(ST,'        unsafe { std::ptr::write_bytes(ret.cast::<u8>(), 0, N) };','        unsafe { std::ptr::write_bytes(ret.cast::<u8>(), 0, N + 1) };','struct overfilled by one'),
  e(ST,'        unsafe { std::ptr::write_bytes(ret.cast::<u8>(), 0, N) };','        let _ = N;','struct not filled'),
@@ -22,7 +23,7 @@ sets={
  e(ST,'crate::record("Call", Some(&format!("{}::{}", iface.version, iface.methods[s].name)));','crate::record("Call", Some(&format!("{}::{}", iface.family, iface.methods[s].name)));','logs family instead of version'),
 ],
 "m2-vtable-swap":[
- e(I,'n, s) if n.starts_with("GetISteam") && s.ends_with(GET_UP) && s.starts_with("void ") => return','n, s) if n.starts_with("GetISteam") && s.starts_with("void ") => return','GetISteam with any args gets the 3-arg method'),
+ e(I,'n.starts_with("DEPRECATED_GetISteam")) && s.ends_with(GET_UP) && s.starts_with("void ") => return','n.starts_with("DEPRECATED_GetISteam")) && s.starts_with("void ") => return','GetISteam with any args gets the 3-arg method'),
  e(I,'("ISteamApps", "GetAppOwner", "CSteamID()") | ("ISteamUser", "GetSteamID", "CSteamID()")','(_, "GetAppOwner", "CSteamID()") | (_, "GetSteamID", "CSteamID()")','game-server GetSteamID answered as the user'),
  e(I,'("ISteamApps", "GetAppInstallDir", "uint32_t(uint32_t, char *, uint32_t)") => {','("ISteamApps", "GetAppInstallDir", _) => {','old GetAppInstallDir signature swapped in'),
  e(I,'.unwrap_or(crate::generated::STUBS[i][s]))','.unwrap_or(crate::generated::STUBS[i][0]))','wrong stub in a slot'),
@@ -44,11 +45,10 @@ sets={
  e(I,'    if pipe != 1 || !(user == 0 || user == 1) {','    if pipe != 1 && user == 7 {','interfaces for any pipe/user'),
  e(I,'        session_static().map_or(0, |s| s.steam_id)','        session_static().map_or(76561197960265728, |s| s.steam_id)','made-up SteamID without a session'),
  e(I,'        if buf.is_null() || (len as usize) < bytes.len() {','        if buf.is_null() || (len as usize) < bytes.len() - 1 {','buffer overrun by one'),
- e(I,'extern "C" fn b_logged_on(_this: *mut c_void) -> i8 {\n    crate::guard(0, || 0)','extern "C" fn b_logged_on(_this: *mut c_void) -> i8 {\n    crate::guard(0, || i8::from(session_static().is_some()))','logged on without a live connection'),
 ],
 "m2-session-strict":[
  e(SS,'"appid" => appid = Some(v.parse::<u32>().ok().filter(|a| *a != 0)?),','"appid" => appid = Some(v.parse::<u32>().ok()?),','appid 0 accepted'),
- e(SS,'set.insert(a.parse::<u32>().ok().filter(|a| *a != 0)?);','set.insert(a.parse::<u32>().ok()?);','owned 0 accepted'),
+ e(SS,'for a in v.split(\',\').filter(|a| !a.is_empty()) {\n                        set.insert(a.parse::<u32>().ok().filter(|a| *a != 0)?);','for a in v.split(\',\').filter(|a| !a.is_empty()) {\n                        set.insert(a.parse::<u32>().ok()?);','owned 0 accepted'),
  e(SS,'                _ => return None,\n            }\n        }\n        Some(Session','                _ => {}\n            }\n        }\n        Some(Session','unknown keys accepted'),
  e(SS,'            if !seen.insert(k) {\n                return None;\n            }\n','            seen.insert(k);\n','duplicate keys accepted'),
  e(SS,'                        _ => return None,\n                    })','                        _ => false,\n                    })','bad online accepted'),
@@ -58,9 +58,9 @@ sets={
 "m2-hearth-session":[
  e(LA,'    let online = allowed.ok()?;','    let online = allowed.unwrap_or(false);','session after a refusal'),
  e(LA,'        owned: [appid].into(),\n        language','        owned: [appid, 440].into(),\n        language','extra app owned'),
- e(LA,'        build_id: 0,\n        online,\n    })','        build_id: 0,\n        online: true,\n    })','offline reported online'),
+ e(LA,'        build_id: 0,\n        online,\n        persona_name: None,','        build_id: 0,\n        online: true,\n        persona_name: None,','offline reported online'),
  e(LA,'.write(true).create_new(true).mode(0o600).open(path)?;','.write(true).create_new(true).mode(0o644).open(path)?;','session file readable by others'),
- e(LA,'impl Drop for SessionFile {\n    fn drop(&mut self) {\n        let _ = std::fs::remove_file(&self.0);','impl Drop for SessionFile {\n    fn drop(&mut self) {\n        let _ = &self.0;','file not removed'),
+ e(LA,'impl Drop for SessionFile {\n    fn drop(&mut self) {\n        let _ = std::fs::remove_file(&self.path);','impl Drop for SessionFile {\n    fn drop(&mut self) {\n        let _ = &self.path;','file not removed'),
  e(LA,'    let online = check.await?;\n    let Some(target) = target else { return Ok(None) };\n    let s = make(online)?;','    let Some(target) = target else { return Ok(None) };\n    let s = make(true)?;\n    let _w = SessionFile::write(target, &s);\n    std::mem::forget(_w);\n    let online = check.await?;\n    let s = make(online)?;','written before the check'),
  e(LA,"    if dir.is_empty() || dir.contains(['\\n', '\\r', '\\0']) {","    if dir.is_empty() {",'line break in path accepted'),
 ],
@@ -69,7 +69,7 @@ sets={
  e(LA,'    let md = std::fs::symlink_metadata(dir)','    let md = std::fs::metadata(dir)','links followed'),
 ],
 "m2-getter-family":[
- e(I,'    if !family.is_empty() && crate::generated::IFACES[i].family != family {','    if false && crate::generated::IFACES[i].family != family {','getter hands out any family'),
+ e(I,'    if !family.is_empty() && iface.family != family {','    if false && iface.family != family {','getter hands out any family'),
  e(I,'    GETTER_FAMILIES.iter().position(|f| !f.is_empty() && *f == fam)','    GETTER_FAMILIES.iter().position(|f| f.is_empty() || *f == fam)','every getter generic'),
  e(I,'        get_checked("ISteamUtils", 0, pipe, v.as_deref())','        get_checked("", 0, pipe, v.as_deref())','GetISteamUtils hands out anything'),
 ],

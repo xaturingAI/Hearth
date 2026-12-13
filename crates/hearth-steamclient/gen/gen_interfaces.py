@@ -30,6 +30,8 @@ INT8 = {"CSteamID", "InputDigitalActionData_t", "ControllerDigitalActionData_t"}
 def kind(ret):
     r = ret.strip()
     if r == "float": return "Float"
+    # Steam never hands a game a null string: unanswered text methods give "".
+    if r == "const char *": return "Str"
     if r in SRET: return f"Sret({SRET[r]})"
     if r in PAIR: return "Pair"
     if r in INT8 or r.endswith("*") or r == "void" or re.match(r"^(u?int(8|16|32|64)_t)$", r): return "Int"

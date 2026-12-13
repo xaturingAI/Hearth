@@ -13,8 +13,8 @@
  },
  {
   "file": "apps/hearth/src/launch.rs",
-  "find": "        build_id: 0,\n        online,\n    })",
-  "replace": "        build_id: 0,\n        online: true,\n    })",
+  "find": "        build_id: 0,\n        online,\n        persona_name: None,",
+  "replace": "        build_id: 0,\n        online: true,\n        persona_name: None,",
   "why": "offline reported online"
  },
  {
@@ -25,8 +25,8 @@
  },
  {
   "file": "apps/hearth/src/launch.rs",
-  "find": "impl Drop for SessionFile {\n    fn drop(&mut self) {\n        let _ = std::fs::remove_file(&self.0);",
-  "replace": "impl Drop for SessionFile {\n    fn drop(&mut self) {\n        let _ = &self.0;",
+  "find": "impl Drop for SessionFile {\n    fn drop(&mut self) {\n        let _ = std::fs::remove_file(&self.path);",
+  "replace": "impl Drop for SessionFile {\n    fn drop(&mut self) {\n        let _ = &self.path;",
   "why": "file not removed"
  },
  {
