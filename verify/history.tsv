@@ -475,3 +475,36 @@ ts	id	event	commit	hash	note	result
 2026-12-13T02:58:02Z	m3-presence	run	cd7e3af	7214116efca58e8f	exit 0, 0.4 s	holds
 2026-12-13T02:58:03Z	m3-logged-on	run	cd7e3af	250d9fdf94c6edd2	exit 0, 0.2 s	holds
 2026-12-13T02:58:03Z	m3-abi-stats	run	cd7e3af	1aa4f3b636aec021	exit 0, 0.8 s	holds
+2026-12-13T03:36:22Z	sc-answers-nothing	run	4c2fb47	ee004e75a1f5aa7f	exit 0, 0.2 s	holds
+2026-12-13T03:36:22Z	sc-never-unwinds	run	4c2fb47	ee004e75a1f5aa7f	exit 0, 0.3 s	holds
+2026-12-13T03:36:22Z	sc-log-roundtrip	run	4c2fb47	ee004e75a1f5aa7f	exit 0, 0.3 s	holds
+2026-12-13T03:36:23Z	sc-interface-summary	run	4c2fb47	ee004e75a1f5aa7f	exit 0, 0.3 s	holds
+2026-12-13T03:36:23Z	sh-points-at-hearth	run	4c2fb47	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T03:36:23Z	sh-real-untouched	run	4c2fb47	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T03:36:23Z	sh-refuses-missing-lib	run	4c2fb47	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T03:36:24Z	sh-stays-current	run	4c2fb47	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T03:36:24Z	sc-lines-whole	run	4c2fb47	ee004e75a1f5aa7f	exit 0, 0.3 s	holds
+2026-12-13T03:36:24Z	sh-skips-replaced	run	4c2fb47	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T03:36:24Z	sh-concurrent	run	4c2fb47	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T03:36:25Z	m2-tables-match	run	4c2fb47	dfa766035d98d651	exit 0, 0.2 s	holds
+2026-12-13T03:36:25Z	m2-stub-identity	run	4c2fb47	3690d5162db9bb9f	exit 0, 0.6 s	holds
+2026-12-13T03:36:26Z	m2-vtable-swap	run	4c2fb47	250d9fdf94c6edd2	exit 0, 0.2 s	holds
+2026-12-13T03:36:26Z	m2-objects	run	4c2fb47	a3b671d76ab29174	exit 0, 0.2 s	holds
+2026-12-13T03:36:26Z	m2-ownership	run	4c2fb47	bfab11bcca7a6c9e	exit 0, 0.3 s	holds
+2026-12-13T03:36:26Z	m2-session-strict	run	4c2fb47	11f6658da388b867	exit 0, 0.2 s	holds
+2026-12-13T03:36:26Z	m2-hearth-session	run	4c2fb47	53ed50e828fb5396	exit 0, 0.6 s	holds
+2026-12-13T03:36:27Z	m2-runtime-dir	run	4c2fb47	53ed50e828fb5396	exit 0, 0.6 s	holds
+2026-12-13T03:36:28Z	m2-getter-family	run	4c2fb47	250d9fdf94c6edd2	exit 0, 0.3 s	holds
+2026-12-13T03:36:28Z	m2-session-load	run	4c2fb47	11f6658da388b867	exit 0, 0.3 s	holds
+2026-12-13T03:36:28Z	m2-abi-cpp	run	4c2fb47	deb63fbdfad9b8d3	exit 0, 0.8 s	holds
+2026-12-13T03:36:29Z	m3-schema	run	4c2fb47	13a092efc9dcd770	exit 0, 0.4 s	holds
+2026-12-13T03:36:29Z	m3-callbacks	run	4c2fb47	b2311a5febdf8919	exit 0, 0.2 s	holds
+2026-12-13T03:36:30Z	m3-wire	run	4c2fb47	5f6de1f636cdff90	exit 0, 0.2 s	holds
+2026-12-13T03:36:30Z	m3-link-client	run	4c2fb47	cd1636a8158eba5d	exit 0, 0.3 s	holds
+2026-12-13T03:36:30Z	m3-stats-methods	run	4c2fb47	c7a11976d8fe1f4b	exit 0, 0.3 s	holds
+2026-12-13T03:36:30Z	m3-link-server	run	4c2fb47	b6fa722a5c53dceb	exit 0, 0.6 s	holds
+2026-12-13T03:36:31Z	m3-presence	run	4c2fb47	7214116efca58e8f	exit 0, 0.4 s	holds
+2026-12-13T03:36:31Z	m3-logged-on	run	4c2fb47	250d9fdf94c6edd2	exit 0, 0.2 s	holds
+2026-12-13T03:36:32Z	m3-abi-stats	run	4c2fb47	1aa4f3b636aec021	exit 0, 0.8 s	holds
+2026-12-13T03:36:41Z	m2-hearth-session	sync	5f5630d	53ed50e828fb5396	launch.rs change: plan() now tries Hearth's client for steam_api games after the plain direct plan; ownership check, session file writing and runtime-dir check are unchanged and still run before any session file	holds
+2026-12-13T03:36:41Z	m2-runtime-dir	sync	5f5630d	53ed50e828fb5396	launch.rs change: plan() now tries Hearth's client for steam_api games after the plain direct plan; ownership check, session file writing and runtime-dir check are unchanged and still run before any session file	holds
