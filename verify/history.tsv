@@ -715,3 +715,44 @@ ts	id	event	commit	hash	note	result
 2026-12-13T06:43:02Z	m4-auth-methods	sync	66b03de	cd44c2e4550564fc	change adds encrypted app tickets (auth_methods, link encticket); behaviour of this property unchanged and its check passes	holds
 2026-12-13T06:43:02Z	m4-encticket	run	66b03de	cd44c2e4550564fc	exit 0, 0.9 s	holds
 2026-12-13T06:43:03Z	m4-encticket	sync	66b03de	cd44c2e4550564fc	change adds encrypted app tickets (auth_methods, link encticket); behaviour of this property unchanged and its check passes	holds
+2026-12-13T07:20:32Z	sc-answers-nothing	run	911ef12	45cc01a6261cc5cc	exit 0, 0.4 s	holds
+2026-12-13T07:20:33Z	sc-never-unwinds	run	911ef12	45cc01a6261cc5cc	exit 0, 0.3 s	holds
+2026-12-13T07:20:33Z	sc-log-roundtrip	run	911ef12	45cc01a6261cc5cc	exit 0, 0.3 s	holds
+2026-12-13T07:20:33Z	sc-interface-summary	run	911ef12	45cc01a6261cc5cc	exit 0, 0.4 s	holds
+2026-12-13T07:20:34Z	sh-points-at-hearth	run	911ef12	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T07:20:34Z	sh-real-untouched	run	911ef12	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T07:20:34Z	sh-refuses-missing-lib	run	911ef12	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T07:20:35Z	sh-stays-current	run	911ef12	acdcf8e064d52149	exit 0, 0.4 s	holds
+2026-12-13T07:20:35Z	sc-lines-whole	run	911ef12	45cc01a6261cc5cc	exit 0, 0.5 s	holds
+2026-12-13T07:20:35Z	sh-skips-replaced	run	911ef12	acdcf8e064d52149	exit 0, 0.4 s	holds
+2026-12-13T07:20:36Z	sh-concurrent	run	911ef12	acdcf8e064d52149	exit 0, 0.4 s	holds
+2026-12-13T07:20:36Z	m2-tables-match	run	911ef12	dfa766035d98d651	exit 0, 0.3 s	holds
+2026-12-13T07:20:37Z	m2-stub-identity	run	911ef12	3690d5162db9bb9f	exit 0, 0.9 s	holds
+2026-12-13T07:20:37Z	m2-vtable-swap	run	911ef12	878becc6ad7e316e	exit 0, 0.3 s	holds
+2026-12-13T07:20:38Z	m2-objects	run	911ef12	f156fc05b116fdbe	exit 0, 0.3 s	holds
+2026-12-13T07:20:38Z	m2-ownership	run	911ef12	848a373b86182c97	exit 0, 0.3 s	holds
+2026-12-13T07:20:38Z	m2-session-strict	run	911ef12	7b4e15d73879d6cc	exit 0, 0.3 s	holds
+2026-12-13T07:20:39Z	m2-hearth-session	run	911ef12	eecb755946fc9144	exit 0, 0.8 s	holds
+2026-12-13T07:20:39Z	m2-runtime-dir	run	911ef12	eecb755946fc9144	exit 0, 0.8 s	holds
+2026-12-13T07:20:40Z	m2-getter-family	run	911ef12	878becc6ad7e316e	exit 0, 0.3 s	holds
+2026-12-13T07:20:40Z	m2-session-load	run	911ef12	7b4e15d73879d6cc	exit 0, 0.3 s	holds
+2026-12-13T07:20:41Z	m2-abi-cpp	run	911ef12	4f422c2afe3e7aa3	exit 0, 1 s	holds
+2026-12-13T07:20:42Z	m3-schema	run	911ef12	13a092efc9dcd770	exit 0, 0.5 s	holds
+2026-12-13T07:20:42Z	m3-callbacks	run	911ef12	b2311a5febdf8919	exit 0, 0.3 s	holds
+2026-12-13T07:20:43Z	m3-wire	run	911ef12	5f6de1f636cdff90	exit 0, 0.3 s	holds
+2026-12-13T07:20:43Z	m3-link-client	run	911ef12	cd1636a8158eba5d	exit 0, 0.3 s	holds
+2026-12-13T07:20:43Z	m3-stats-methods	run	911ef12	c7a11976d8fe1f4b	exit 0, 0.4 s	holds
+2026-12-13T07:20:44Z	m3-link-server	run	911ef12	2d3053b1deb7eda9	exit 0, 0.8 s	holds
+2026-12-13T07:20:44Z	m3-presence	run	911ef12	2ef408ff0765de60	exit 0, 0.5 s	holds
+2026-12-13T07:20:45Z	m3-logged-on	run	911ef12	878becc6ad7e316e	exit 0, 0.3 s	holds
+2026-12-13T07:20:45Z	m3-abi-stats	run	911ef12	bfd40fc4c30fec27	exit 0, 1 s	holds
+2026-12-13T07:20:46Z	m4-ticket	run	911ef12	848a373b86182c97	exit 0, 0.3 s	holds
+2026-12-13T07:20:47Z	m4-dlc	run	911ef12	1d432b52966707d4	exit 0, 0.9 s	holds
+2026-12-13T07:20:47Z	m4-deprecated-getter	run	911ef12	878becc6ad7e316e	exit 0, 0.3 s	holds
+2026-12-13T07:20:48Z	m4-authticket	run	911ef12	a9d5d1c81f6d0a9b	exit 0, 0.5 s	holds
+2026-12-13T07:20:48Z	m4-auth-methods	run	911ef12	cd44c2e4550564fc	exit 0, 1.1 s	holds
+2026-12-13T07:20:49Z	m4-encticket	run	911ef12	cd44c2e4550564fc	exit 0, 1.1 s	holds
+2026-12-13T07:20:51Z	m2-hearth-session	run	911ef12	eecb755946fc9144	exit 0, 0.9 s	holds
+2026-12-13T07:20:52Z	m2-hearth-session	sync	911ef12	eecb755946fc9144	launch.rs gained store hand-off links (link_handler, registry_handler, full_link) for games without a program entry; ownership/session/runtime-dir behaviour unchanged	holds
+2026-12-13T07:20:53Z	m2-runtime-dir	run	911ef12	eecb755946fc9144	exit 0, 0.9 s	holds
+2026-12-13T07:20:54Z	m2-runtime-dir	sync	911ef12	eecb755946fc9144	launch.rs gained store hand-off links (link_handler, registry_handler, full_link) for games without a program entry; ownership/session/runtime-dir behaviour unchanged	holds
