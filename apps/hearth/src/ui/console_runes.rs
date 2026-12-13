@@ -94,6 +94,9 @@ pub enum Bind {
 #[derive(Debug, Clone, Copy)]
 pub struct RowDef {
     pub label: &'static str,
+    /// The spec's control for the row. Built rows must draw as it (tested);
+    /// stubs keep it for when they are built.
+    #[cfg_attr(not(test), allow(dead_code))]
     pub kind: Kind,
     pub bind: Bind,
 }
@@ -674,6 +677,12 @@ pub struct Runes {
     pub note: Option<String>,
     /// The live controller test is open on the Controllers page.
     pub test: bool,
+    /// A row was just pressed: (page, row, when) — a short flash.
+    pub pressed: Option<(usize, usize, Instant)>,
+    /// When a row's value last changed: (page, row, when) — toggles slide.
+    pub changed: Option<(usize, usize, Instant)>,
+    /// When the note was set (a "Saved" note fades after a moment).
+    pub note_at: Option<Instant>,
     pub sprites: RefCell<Sprites>,
 }
 
@@ -690,6 +699,9 @@ impl Runes {
             trans: Some((Trans::Close, Instant::now())),
             note: None,
             test: false,
+            pressed: None,
+            changed: None,
+            note_at: None,
             sprites: RefCell::new(Sprites::default()),
         }
     }
@@ -770,8 +782,18 @@ pub fn env_light(app: &App) -> Env {
 /// Needs frames: a transition runs, or the glow breathes / embers rise.
 pub fn animating(app: &App, r: &Runes) -> bool {
     let reduce = reduce_motion(app);
-    r.progress(reduce).is_some() || !reduce
+    let recent = |t: Option<Instant>, ms: u64| t.is_some_and(|t| t.elapsed() < Duration::from_millis(ms));
+    r.progress(reduce).is_some()
+        || !reduce
+        || recent(r.pressed.map(|p| p.2), PRESS_MS)
+        || recent(r.changed.map(|c| c.2), SLIDE_MS)
+        || recent(r.note_at, SAVED_MS + 400)
 }
+
+/// The press flash, the toggle slide, and how long "Saved" stays.
+pub const PRESS_MS: u64 = 160;
+pub const SLIDE_MS: u64 = 180;
+pub const SAVED_MS: u64 = 1600;
 
 /// Opens Settings (quick menu, View/Select button, F10).
 pub fn open(app: &mut App) -> Task<Message> {
@@ -819,13 +841,13 @@ fn apply(app: &mut App, e: Effect) -> Task<Message> {
         Effect::None => Task::none(),
         Effect::Save => {
             let note = saved(app);
-            with(app, |r| r.note = note);
+            mark_changed(app, note);
             Task::none()
         }
         Effect::Controllers => {
             let note = saved(app);
             super::apply_calibration(&app.ctx.config);
-            with(app, |r| r.note = note);
+            mark_changed(app, note);
             Task::none()
         }
         Effect::Theme => {
@@ -865,10 +887,28 @@ fn apply(app: &mut App, e: Effect) -> Task<Message> {
                 (None, true) => "Choose a desktop?".into(),
                 (_, false) => "Open the Desktop window?".into(),
             };
-            with(app, |r| r.confirm = Some(Confirm { title, body: "Console mode closes; your games keep running.".into(), yes: "Go".into(), then }));
+            with(app, |r| r.confirm = Some(Confirm { title, body: "Console mode closes. Your games keep running.".into(), yes: "Go".into(), then }));
             Task::none()
         }
     }
+}
+
+/// After a save: "Saved" for a moment (or why it failed, which stays), and
+/// the changed row animates.
+fn mark_changed(app: &mut App, failed: Option<String>) {
+    with(app, |r| {
+        r.changed = Some((r.focus, r.row, Instant::now()));
+        match failed {
+            Some(why) => {
+                r.note = Some(why);
+                r.note_at = None;
+            }
+            None => {
+                r.note = Some("Saved".into());
+                r.note_at = Some(Instant::now());
+            }
+        }
+    });
 }
 
 fn toggle_glow_now(app: &mut App) -> Task<Message> {
@@ -892,6 +932,7 @@ fn turn_to(app: &mut App, page: usize) {
 /// A / click on a row.
 fn activate(app: &mut App, row: usize) -> Task<Message> {
     let Some(page) = app.console.as_ref().and_then(|c| c.runes.as_ref()).map(|r| r.focus) else { return Task::none() };
+    with(app, |r| r.pressed = Some((page, row, Instant::now())));
     let Some(def) = RUNES[page].rows.get(row).copied() else { return Task::none() };
     let env = env(app);
     if let Some(e) = adjust(&mut app.ctx.config, &env, def.bind, 0) {
@@ -1120,6 +1161,26 @@ mod tests {
         }
         assert_eq!(RUNES[0].name, "Display");
         assert_eq!(RUNES[7].name, "Rice");
+    }
+
+    /// A built row draws as the control its kind promises.
+    #[test]
+    fn rows_draw_as_their_kind() {
+        let env = env();
+        let cfg = Config::default();
+        for rune in &RUNES {
+            for def in rune.rows {
+                let ok = match (def.kind, shown(&cfg, &env, def.bind)) {
+                    (_, Shown::Todo(_)) => true,
+                    (Kind::Toggle, Shown::Toggle(_)) => true,
+                    (Kind::Slider, Shown::Slider { .. }) => true,
+                    (Kind::Swatches, Shown::Swatches { .. }) => true,
+                    (Kind::Value, Shown::Value(_) | Shown::Info(_) | Shown::Action(_)) => true,
+                    _ => false,
+                };
+                assert!(ok, "{} / {}: kind {:?} but shows {:?}", rune.name, def.label, def.kind, shown(&cfg, &env, def.bind));
+            }
+        }
     }
 
     #[test]

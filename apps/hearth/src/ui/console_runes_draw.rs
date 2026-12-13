@@ -6,7 +6,7 @@
 use super::super::super::{App, Message};
 use super::super::Console;
 use super::art::{self, Rgb};
-use super::{GLYPHS, Hit, Kind, ROMAN, RUNES, Runes, Shown, Trans, View};
+use super::{GLYPHS, Hit, ROMAN, RUNES, Runes, Shown, Trans, View};
 use hearth_input::PadKind;
 use hearth_theme::{GlowStrength, Particle, Rgba};
 use iced::alignment::Vertical;
@@ -453,7 +453,7 @@ impl Scene<'_> {
         self.put_text(f, Text {
             content: rune.summary.into(),
             position: Point::new(CENTER.x, gy + 118.0),
-            max_width: 190.0,
+            max_width: 224.0,
             color: a(p.text_soft, alpha),
             size: Pixels(13.0),
             line_height: LineHeight::Relative(1.4),
@@ -542,7 +542,7 @@ impl Scene<'_> {
                 self.mesh_stroke(f, &Path::rounded_rectangle(cell.position(), cell.size(), 12.0.into()), Stroke::default().with_color(ring).with_width(2.0));
                 self.glyph_glow(f, px, i, gat, 24.0, 2.6, p.accent, self.radii(0.8), (0.9, 0.6), breath);
             }
-            self.glyph(f, i, gat, 24.0, 2.6, if on { p.accent } else { a(p.glyph_idle, 0.6) });
+            self.glyph(f, i, gat, 24.0, 2.6, if on { p.accent } else { a(p.glyph_idle, 0.85) });
         }
     }
 
@@ -622,30 +622,26 @@ impl Scene<'_> {
             align_y: Vertical::Top,
             shaping: Shaping::Advanced,
         });
-        // What the page holds, honestly: built rows against stubs, under a
-        // small ink ornament.
-        let lines = (rune.flavor.chars().count() as f32 * 21.0 * 0.43 / (LEFT_W - 88.0)).ceil().max(1.0);
-        let oy = y + lines * 21.0 * 1.4 + 26.0;
-        let ink_line = Stroke::default().with_color(a(p.ink_accent, 0.55 * k)).with_width(1.2);
-        self.mesh_stroke(f, &Path::line(Point::new(x, oy), Point::new(x + 40.0, oy)), ink_line);
-        self.mesh_stroke(f, &Path::line(Point::new(x + 56.0, oy), Point::new(x + 96.0, oy)), ink_line);
-        let d = Path::new(|b| {
-            b.move_to(Point::new(x + 48.0, oy - 5.0));
-            b.line_to(Point::new(x + 53.0, oy));
-            b.line_to(Point::new(x + 48.0, oy + 5.0));
-            b.line_to(Point::new(x + 43.0, oy));
-            b.close();
-        });
-        self.mesh_fill(f, &d, a(p.ink_accent, 0.7 * k));
-        let built = rune.rows.iter().filter(|r| !matches!(r.bind, super::Bind::Todo(_))).count();
-        let todo = rune.rows.len() - built;
-        let summary = match (built, todo) {
-            (b, 0) => format!("All {b} settings on this page work."),
-            (0, t) => format!("Nothing here works yet: {t} settings still to come."),
-            (b, t) => format!("{b} of {} settings work · {t} still to come", b + t),
-        };
-        self.text(f, summary, Point::new(x, oy + 16.0), 13.0, INTER, a(p.ink_soft, 0.85 * k), TextAlign::Left, Vertical::Top);
-        self.text(f, format!("Page {} of {} · {} / {} turn the page", i + 1, RUNES.len(), self.btn(Btn::Lb), self.btn(Btn::Rb)), Point::new(x, BOOK.y + BOOK.height - 40.0), 13.0, INTER, a(p.ink_soft, alpha * 0.85), TextAlign::Left, Vertical::Bottom);
+        // What the page holds, honestly: built rows against stubs, on a
+        // plate at a fixed place above the footer (not while a picker or the
+        // controller test is open: then it would describe another view).
+        let foot = BOOK.y + BOOK.height - 40.0;
+        if self.r.picker.is_none() && !self.r.test {
+            let oy = foot - 70.0;
+            self.ornament(f, Point::new(x + 48.0, oy), k);
+            let built = rune.rows.iter().filter(|r| !matches!(r.bind, super::Bind::Todo(_))).count();
+            let todo = rune.rows.len() - built;
+            let (head, tail) = match (built, todo) {
+                (b, 0) => (format!("All {b} settings here work"), String::new()),
+                (0, t) => ("Nothing here works yet".to_owned(), format!(" · {t} to come")),
+                (b, t) => (format!("{b} of {} settings work", b + t), format!(" · {t} still to come")),
+            };
+            self.text(f, head.clone(), Point::new(x, oy + 16.0), 16.0, INTER_MED, a(p.ink_soft, k), TextAlign::Left, Vertical::Top);
+            if !tail.is_empty() {
+                self.text(f, tail, Point::new(x + head.chars().count() as f32 * 16.0 * 0.48 + 4.0, oy + 16.0), 16.0, INTER_MED, a(p.ink_accent, k), TextAlign::Left, Vertical::Top);
+            }
+        }
+        self.text(f, format!("Page {} of {}", i + 1, RUNES.len()), Point::new(x, foot), 14.0, INTER, a(p.ink_soft, alpha * 0.85), TextAlign::Left, Vertical::Bottom);
 
         // Right page: rows, or a picker.
         if self.r.test {
@@ -657,7 +653,26 @@ impl Scene<'_> {
                 self.row(f, n, def, k, n + 1 == rune.rows.len());
             }
         }
-        if let Some(note) = &self.r.note {
+        // A short page (or picker) ends with a centred ink ornament so the
+        // lower half is a page end, not missing content.
+        let used = if self.r.test {
+            7
+        } else if let Some((prow, _)) = self.r.picker {
+            RUNES[i].rows.get(prow).map_or(0, |d| super::options(&self.app.ctx.config, &self.env, d.bind).len().min(Self::PICKER_ROWS))
+        } else {
+            rune.rows.len()
+        };
+        if used <= 5 {
+            let bottom = if self.r.picker.is_some() { Self::option_rect(used.max(1) - 1).y + 56.0 } else { Self::row_rect(used.max(1) - 1).y + ROW_H };
+            let oy = (bottom + 36.0).max(BOOK.y + BOOK.height - 132.0).min(BOOK.y + BOOK.height - 84.0);
+            self.ornament(f, Point::new(Self::right_x() + Self::right_w() / 2.0, oy), k);
+        }
+        let note_k = match self.r.note_at {
+            Some(at) => 1.0 - ((at.elapsed().as_millis() as f32 - super::SAVED_MS as f32) / 400.0).clamp(0.0, 1.0),
+            None => 1.0,
+        };
+        if let Some(note) = self.r.note.as_ref().filter(|_| note_k > 0.0) {
+            let k = k * note_k;
             let ny = BOOK.y + BOOK.height - 40.0;
             self.put_text(f, Text {
                 content: note.clone(),
@@ -674,13 +689,34 @@ impl Scene<'_> {
         }
     }
 
+    /// A small ink ornament: two rules and a diamond, centred on `c`.
+    fn ornament(&self, f: &mut Frame, c: Point, k: f32) {
+        let p = self.pal;
+        let ink_line = Stroke::default().with_color(a(p.ink_accent, 0.55 * k)).with_width(1.2);
+        self.mesh_stroke(f, &Path::line(Point::new(c.x - 48.0, c.y), Point::new(c.x - 8.0, c.y)), ink_line);
+        self.mesh_stroke(f, &Path::line(Point::new(c.x + 8.0, c.y), Point::new(c.x + 48.0, c.y)), ink_line);
+        let d = Path::new(|b| {
+            b.move_to(Point::new(c.x, c.y - 5.0));
+            b.line_to(Point::new(c.x + 5.0, c.y));
+            b.line_to(Point::new(c.x, c.y + 5.0));
+            b.line_to(Point::new(c.x - 5.0, c.y));
+            b.close();
+        });
+        self.mesh_fill(f, &d, a(p.ink_accent, 0.7 * k));
+    }
+
     fn row(&self, f: &mut Frame, n: usize, def: &super::RowDef, k: f32, last: bool) {
         let p = self.pal;
         let rect = Self::row_rect(n);
         let focused = n == self.r.row && !self.r.rail;
         if focused {
             let tint = Rectangle::new(Point::new(rect.x - 14.0, rect.y + 4.0), Size::new(rect.width + 28.0, rect.height - 8.0));
-            self.mesh_fill(f, &Path::rounded_rectangle(tint.position(), tint.size(), 10.0.into()), Color { a: 0.10 * k, ..p.control });
+            // Pressed: the tint flashes stronger for a moment.
+            let flash = match self.r.pressed {
+                Some((pg, row, at)) if pg == self.r.focus && row == n => 1.0 - (at.elapsed().as_millis() as f32 / super::PRESS_MS as f32).clamp(0.0, 1.0),
+                _ => 0.0,
+            };
+            self.mesh_fill(f, &Path::rounded_rectangle(tint.position(), tint.size(), 10.0.into()), Color { a: (0.10 + 0.22 * flash) * k, ..p.control });
             self.mesh_stroke(f, &Path::rounded_rectangle(tint.position(), tint.size(), 10.0.into()), Stroke::default().with_color(a(p.control, k)).with_width(2.0));
         }
         if !last {
@@ -691,7 +727,9 @@ impl Scene<'_> {
             );
         }
         let mid = rect.center_y();
-        self.text(f, def.label, Point::new(rect.x, mid), 22.0, CORMORANT, a(p.ink, k), TextAlign::Left, Vertical::Center);
+        // Rows not built yet step back so the working ones lead.
+        let stub = matches!(def.bind, super::Bind::Todo(_));
+        self.text(f, def.label, Point::new(rect.x, mid), 22.0, CORMORANT, a(p.ink, if stub { 0.55 * k } else { k }), TextAlign::Left, Vertical::Center);
         let right = rect.x + rect.width;
         match super::shown(&self.app.ctx.config, &self.env, def.bind) {
             Shown::Value(v) | Shown::Action(v) => {
@@ -703,8 +741,15 @@ impl Scene<'_> {
             Shown::Toggle(on) => {
                 let track = Rectangle::new(Point::new(right - 56.0, mid - 15.0), Size::new(56.0, 30.0));
                 let off_col = Color { r: 0.725, g: 0.651, b: 0.518, a: 1.0 };
-                self.mesh_fill(f, &Path::rounded_rectangle(track.position(), track.size(), 15.0.into()), a(if on { p.control } else { off_col }, k));
-                let kx = if on { track.x + track.width - 3.0 - 12.0 } else { track.x + 3.0 + 12.0 };
+                // A toggle that just changed slides its knob (180 ms).
+                let t = match self.r.changed {
+                    Some((pg, row, at)) if pg == self.r.focus && row == n && !self.reduce => ease_out(at.elapsed().as_millis() as f32 / super::SLIDE_MS as f32),
+                    _ => 1.0,
+                };
+                let pos = if on { t } else { 1.0 - t };
+                let mix = |p0: Color, p1: Color, k: f32| Color { r: p0.r + (p1.r - p0.r) * k, g: p0.g + (p1.g - p0.g) * k, b: p0.b + (p1.b - p0.b) * k, a: 1.0 };
+                self.mesh_fill(f, &Path::rounded_rectangle(track.position(), track.size(), 15.0.into()), a(mix(off_col, p.control, pos), k));
+                let kx = track.x + 3.0 + 12.0 + pos * (track.width - 6.0 - 24.0);
                 self.mesh_fill(f, &Path::circle(Point::new(kx, mid), 12.0), a(Color::from_rgb8(0xff, 0xf8, 0xea), k));
             }
             Shown::Slider { at, of, label } => {
@@ -729,20 +774,8 @@ impl Scene<'_> {
                 }
             }
             Shown::Todo(key) => {
-                // An outline of the control to come, dashed: not built yet.
-                let dash = Stroke { style: stroke::Style::Solid(a(p.rule, k)), width: 1.0, line_dash: stroke::LineDash { segments: &[3.0, 3.0], offset: 0 }, ..Stroke::default() };
-                let tx = match def.kind {
-                    Kind::Toggle => {
-                        self.mesh_stroke(f, &Path::rounded_rectangle(Point::new(right - 56.0, mid - 15.0), Size::new(56.0, 30.0), 15.0.into()), dash);
-                        right - 56.0 - 12.0
-                    }
-                    Kind::Slider => {
-                        self.mesh_stroke(f, &Path::line(Point::new(right - 160.0, mid), Point::new(right, mid)), dash);
-                        right - 160.0 - 12.0
-                    }
-                    Kind::Value | Kind::Swatches => right,
-                };
-                self.text(f, format!("TODO(settings): {key}"), Point::new(tx, mid), 12.0, INTER, a(p.ink_soft, k * 0.6), TextAlign::Right, Vertical::Center);
+                // Not built yet: said plainly, in the page's own italic, once.
+                self.text(f, format!("not yet · TODO(settings): {key}"), Point::new(right, mid), 17.0, CORMORANT_IT, a(p.ink_soft, 0.8 * k), TextAlign::Right, Vertical::Center);
             }
         }
     }
@@ -779,7 +812,7 @@ impl Scene<'_> {
             let msg = match (&self.con.pad_note, self.con.pads.first()) {
                 (Some(why), _) => why.clone(),
                 (None, Some(pad)) => format!("{}: move a stick or press a trigger.", pad.1),
-                (None, None) => "No controller connected. Plug one in; it shows up here.".into(),
+                (None, None) => "No controller connected. Plug one in and it shows up here.".into(),
             };
             self.put_text(f, Text {
                 content: msg,
@@ -813,7 +846,7 @@ impl Scene<'_> {
             let dot = Point::new(c.x + xy.0 as f32 / full * rad, c.y + xy.1 as f32 / full * rad);
             self.mesh_fill(f, &Path::circle(dot, 9.0), a(p.ink, k));
             self.text(f, label, Point::new(c.x, top + 2.0 * rad + 12.0), 15.0, INTER_MED, a(p.ink_soft, k), TextAlign::Center, Vertical::Top);
-            self.text(f, format!("{:+6}  {:+6}", xy.0, xy.1), Point::new(c.x, top + 2.0 * rad + 32.0), 13.0, INTER, a(p.ink_soft, 0.8 * k), TextAlign::Center, Vertical::Top);
+            self.text(f, format!("{:+6}  {:+6}", xy.0, xy.1), Point::new(c.x, top + 2.0 * rad + 34.0), 15.0, INTER_MED, a(p.ink_soft, k), TextAlign::Center, Vertical::Top);
         };
         let lc = (cal.left_center[0], cal.left_center[1]);
         stick(f, x0 + rad + 4.0, "Left stick", left, lc, Some(cal.stick_percent as f32 / 100.0));
@@ -834,19 +867,19 @@ impl Scene<'_> {
         }
         let mut y = top + bar_h + 70.0;
         if let Some(b) = &self.con.last_button {
-            self.text(f, format!("Last button: {b}"), Point::new(x0, y), 16.0, INTER, a(p.ink, k), TextAlign::Left, Vertical::Top);
+            self.text(f, format!("Last button: {b}"), Point::new(x0, y), 22.0, CORMORANT, a(p.ink, k), TextAlign::Left, Vertical::Top);
         }
         y += 34.0;
         self.put_text(f, Text {
             content: format!(
-                "Let go of the sticks and press {} to make where the left stick rests its centre (fixes drift). {} resets it. The dashed ring is how far the stick goes before Hearth moves; triggers count past the line. These settings are for Hearth's menus; games read the controller themselves.",
+                "Hands off, then {} sets the left stick's centre (fixes drift). {} resets it. The dashed ring and the trigger lines are where Hearth reacts. Games read the controller themselves.",
                 self.btn(Btn::A),
                 self.btn(Btn::X)
             ),
             position: Point::new(x0, y),
             max_width: w,
             color: a(p.ink_soft, k),
-            size: Pixels(17.0),
+            size: Pixels(19.0),
             line_height: LineHeight::Relative(1.35),
             font: CORMORANT_IT,
             align_x: TextAlign::Left,
@@ -900,13 +933,17 @@ impl Scene<'_> {
             let lw = est(label, 14.0);
             self.text(f, *label, Point::new(x, mid), 14.0, INTER, p.text_dim, TextAlign::Right, Vertical::Center);
             x -= lw + 12.0;
-            let glyph = self.btn(*b);
-            let wide = glyph.chars().count() > 1;
-            let bw = if wide { est(&glyph, 11.0) + 14.0 } else { 24.0 };
-            let r = Rectangle::new(Point::new(x - bw, mid - 12.0), Size::new(bw.max(24.0), 24.0));
-            self.top_stroke(f, &Path::rounded_rectangle(r.position(), r.size(), 12.0.into()), Stroke::default().with_color(p.text_dim).with_width(1.2));
-            self.text(f, glyph, r.center(), 11.0, INTER_SEMI, p.text_dim, TextAlign::Center, Vertical::Center);
-            x -= bw + 28.0;
+            // The page pair is two badges (RB drawn first: right to left).
+            let badges: Vec<Btn> = if *b == Btn::Pages { vec![Btn::Rb, Btn::Lb] } else { vec![*b] };
+            for (n, one) in badges.iter().enumerate() {
+                let glyph = self.btn(*one);
+                let wide = glyph.chars().count() > 1;
+                let bw = if wide { est(&glyph, 11.0) + 14.0 } else { 24.0 };
+                let r = Rectangle::new(Point::new(x - bw, mid - 12.0), Size::new(bw.max(24.0), 24.0));
+                self.top_stroke(f, &Path::rounded_rectangle(r.position(), r.size(), 12.0.into()), Stroke::default().with_color(p.text_dim).with_width(1.2));
+                self.text(f, glyph, r.center(), 11.0, INTER_SEMI, p.text_dim, TextAlign::Center, Vertical::Center);
+                x -= bw + if n + 1 < badges.len() { 6.0 } else { 28.0 };
+            }
         }
         if let Some(e) = &self.app.theme_error {
             self.text(f, format!("Theme not applied: {e}"), Point::new(48.0, mid), 13.0, INTER, Color::from_rgb8(0xf2, 0xc1, 0x4e), TextAlign::Left, Vertical::Center);

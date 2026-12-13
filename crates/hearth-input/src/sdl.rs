@@ -86,7 +86,7 @@ pub fn spawn(mut send: impl FnMut(Event) -> bool + Send + 'static, stop: Arc<Ato
                         let why = if started {
                             "A controller stopped answering. Unplug it and plug it in again."
                         } else {
-                            "Controllers are not answering. Unplug the controller and plug it in again (a game may have left it in a bad state)."
+                            "Controllers are not answering. Unplug the controller and plug it in again."
                         };
                         tracing::warn!("controller input: no answer from SDL for {} s ({})", STUCK_AFTER.as_secs(), if started { "running" } else { "starting" });
                         if !send(Event::Stuck(why.into())) {
