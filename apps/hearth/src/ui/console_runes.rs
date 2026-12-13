@@ -1170,14 +1170,14 @@ mod tests {
         let cfg = Config::default();
         for rune in &RUNES {
             for def in rune.rows {
-                let ok = match (def.kind, shown(&cfg, &env, def.bind)) {
-                    (_, Shown::Todo(_)) => true,
-                    (Kind::Toggle, Shown::Toggle(_)) => true,
-                    (Kind::Slider, Shown::Slider { .. }) => true,
-                    (Kind::Swatches, Shown::Swatches { .. }) => true,
-                    (Kind::Value, Shown::Value(_) | Shown::Info(_) | Shown::Action(_)) => true,
-                    _ => false,
-                };
+                let ok = matches!(
+                    (def.kind, shown(&cfg, &env, def.bind)),
+                    (_, Shown::Todo(_))
+                        | (Kind::Toggle, Shown::Toggle(_))
+                        | (Kind::Slider, Shown::Slider { .. })
+                        | (Kind::Swatches, Shown::Swatches { .. })
+                        | (Kind::Value, Shown::Value(_) | Shown::Info(_) | Shown::Action(_))
+                );
                 assert!(ok, "{} / {}: kind {:?} but shows {:?}", rune.name, def.label, def.kind, shown(&cfg, &env, def.bind));
             }
         }

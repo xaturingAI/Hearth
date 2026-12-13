@@ -664,7 +664,7 @@ impl Scene<'_> {
         };
         if used <= 5 {
             let bottom = if self.r.picker.is_some() { Self::option_rect(used.max(1) - 1).y + 56.0 } else { Self::row_rect(used.max(1) - 1).y + ROW_H };
-            let oy = (bottom + 36.0).max(BOOK.y + BOOK.height - 132.0).min(BOOK.y + BOOK.height - 84.0);
+            let oy = (bottom + 36.0).clamp(BOOK.y + BOOK.height - 132.0, BOOK.y + BOOK.height - 84.0);
             self.ornament(f, Point::new(Self::right_x() + Self::right_w() / 2.0, oy), k);
         }
         let note_k = match self.r.note_at {
