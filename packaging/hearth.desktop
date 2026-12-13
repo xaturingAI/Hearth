@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Hearth (console)
+Comment=Hearth's game console, full screen
+Exec=/usr/local/bin/ck-launch-session /usr/local/bin/dbus-run-session /home/nohearth/.local/bin/hearth session run
+Type=Application
+DesktopNames=Hearth

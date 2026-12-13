@@ -194,11 +194,22 @@ pub fn run() -> anyhow::Result<()> {
 
 /// The session file for the display manager (install it as root into
 /// `/usr/local/share/wayland-sessions/hearth.desktop`).
+/// Started like Plasma's session: in a ConsoleKit session (power off from
+/// the console) with a D-Bus session bus, when those tools exist.
 pub fn desktop_file(hearth: &Path) -> String {
-    format!(
-        "[Desktop Entry]\nName=Hearth (console)\nComment=Hearth's game console, full screen\nExec={} session run\nType=Application\nDesktopNames=Hearth\n",
-        hearth.display()
-    )
+    desktop_file_with(hearth, |p| Path::new(p).is_file())
+}
+
+pub fn desktop_file_with(hearth: &Path, exists: impl Fn(&str) -> bool) -> String {
+    let mut exec = String::new();
+    for helper in ["/usr/local/bin/ck-launch-session", "/usr/local/bin/dbus-run-session"] {
+        if exists(helper) {
+            exec.push_str(helper);
+            exec.push(' ');
+        }
+    }
+    exec.push_str(&format!("{} session run", hearth.display()));
+    format!("[Desktop Entry]\nName=Hearth (console)\nComment=Hearth's game console, full screen\nExec={exec}\nType=Application\nDesktopNames=Hearth\n")
 }
 
 #[cfg(test)]
@@ -238,6 +249,15 @@ mod tests {
         assert_eq!(fallback_desktop("plasma", &all).unwrap().id, "plasma");
         assert_eq!(fallback_desktop("", &all).unwrap().id, "hyprland");
         assert_eq!(fallback_desktop("gone", &[]), None);
+    }
+
+    #[test]
+    fn session_file_starts_in_consolekit_and_dbus() {
+        let f = desktop_file_with(Path::new("/h/bin/hearth"), |_| true);
+        assert!(f.contains("Exec=/usr/local/bin/ck-launch-session /usr/local/bin/dbus-run-session /h/bin/hearth session run\n"), "{f}");
+        let bare = desktop_file_with(Path::new("/h/bin/hearth"), |_| false);
+        assert!(bare.contains("Exec=/h/bin/hearth session run\n"));
+        assert_eq!(parse_session("x", &f, true), None, "never listed as a desktop to switch to");
     }
 
     #[test]

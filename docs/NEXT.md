@@ -7,6 +7,7 @@ management (Nexus, LOOT-style load order sorting). It works both in a
 desktop window and in a controller-driven console mode.
 
 ## Read first, in this order
+0. `docs/PICK-UP-HERE.md`: where things stand right now and what is open.
 1. Load the `hearth-launcher` skill. Then read
    `.claude/skills/hearth-launcher/reference/status.md` and
    `reference/mods.md`.
