@@ -356,6 +356,10 @@ pub fn language_in_registry(text: &str) -> Option<String> {
 fn direct_basics(db: &Database, appid: u32) -> Result<(), String> {
     let info = steam_app_info(db, appid).ok_or("no launch info from Steam yet (refresh the library)")?;
     if info.windows_launches().is_empty() {
+        if let Some(store) = info.store_handoff() {
+            let name = if store.starts_with("steam2ea:") { "the EA app".to_owned() } else { format!("another store ({})", store.split(':').next().unwrap_or(store)) };
+            return Err(format!("Steam hands this game to {name}, which Hearth does not run yet"));
+        }
         return Err("Steam lists no Windows launch entry".into());
     }
     if !Path::new(hearth_runners::PROTON_CACHYOS_DIR).join("proton").is_file() {

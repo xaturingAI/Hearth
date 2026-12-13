@@ -150,14 +150,28 @@ pub fn parse(appid: u32, change_number: u32, buffer: &[u8]) -> Option<AppInfo> {
 impl AppInfo {
     /// The Windows (or OS-neutral) launch entries for the public branch,
     /// default type first, 64-bit before 32-bit.
+    /// The address of the store a launch hands the game to (`steam2ea:…`
+    /// for EA games), when Steam has no program to start.
+    pub fn store_handoff(&self) -> Option<&str> {
+        self.launch.iter().map(|l| l.executable.as_str()).find(|e| e.contains(":/") && !e.starts_with("steam:"))
+    }
+
     pub fn windows_launches(&self) -> Vec<&LaunchEntry> {
-        let mut v: Vec<&LaunchEntry> = self
+        let windows: Vec<&LaunchEntry> = self
             .launch
             .iter()
             .filter(|l| l.betakey.is_none() && !l.executable.is_empty())
             .filter(|l| l.oslist.is_empty() || l.oslist.split(',').any(|o| o.trim() == "windows"))
-            .filter(|l| l.kind != "none" && l.kind != "server" && l.kind != "editor")
+            .filter(|l| l.kind != "server" && l.kind != "editor")
+            // A store hand-off (`steam2ea:`, `steam://`…) is not a program.
+            .filter(|l| !l.executable.contains(":/"))
             .collect();
+        // Type "none" entries count only when nothing else is there (Doki
+        // Doki Literature Club Plus! has only that one).
+        let mut v: Vec<&LaunchEntry> = windows.iter().copied().filter(|l| l.kind != "none").collect();
+        if v.is_empty() {
+            v = windows;
+        }
         v.sort_by_key(|l| (!(l.kind.is_empty() || l.kind == "default"), l.osarch != "64"));
         v
     }
@@ -251,6 +265,32 @@ mod tests {
 	}
 }
 "#;
+
+    #[test]
+    fn lone_none_entries_and_store_handoffs() {
+        let e = |exe: &str, os: &str, kind: &str, beta: Option<&str>| LaunchEntry {
+            executable: exe.into(),
+            arguments: String::new(),
+            working_dir: None,
+            oslist: os.into(),
+            osarch: String::new(),
+            kind: kind.into(),
+            betakey: beta.map(Into::into),
+            description: None,
+        };
+        let mut a = AppInfo { appid: 1388880, name: "DDLC+".into(), kind: "game".into(), install_dir: "d".into(), launch: vec![], depots: vec![], public_build: None, change_number: 0 };
+        // DDLC Plus: the only non-beta Windows entry is type "none".
+        a.launch = vec![e("DDLC Plus.exe", "windows", "none", None), e("DDLC Plus.app", "macos", "none", None), e("DDLC.exe", "windows", "default", Some("engine_update"))];
+        assert_eq!(a.windows_launches().iter().map(|l| l.executable.as_str()).collect::<Vec<_>>(), ["DDLC Plus.exe"]);
+        // With a real entry, "none" ones are left out.
+        a.launch.push(e("Game.exe", "windows", "default", None));
+        assert_eq!(a.windows_launches().iter().map(|l| l.executable.as_str()).collect::<Vec<_>>(), ["Game.exe"]);
+        assert_eq!(a.store_handoff(), None);
+        // Mirror's Edge Catalyst: a hand-off to the EA app, not a program.
+        a.launch = vec![e("steam2ea:/launchgame/1233570?platform=steam", "", "", None)];
+        assert!(a.windows_launches().is_empty());
+        assert_eq!(a.store_handoff(), Some("steam2ea:/launchgame/1233570?platform=steam"));
+    }
 
     #[test]
     fn parses_launch_and_depots() {
