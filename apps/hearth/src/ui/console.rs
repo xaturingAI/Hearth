@@ -190,6 +190,13 @@ pub enum Msg {
     ToDesktop,
     /// The Downloads screen (from the quick menu).
     OpenDownloads,
+    /// Login session: ask to confirm a power action, or show the desktops.
+    SessionAsk(SessionAsk),
+    SessionCancel,
+    /// Login session: do it now (confirmed).
+    PowerNow(crate::session::Power),
+    /// Login session: switch to this desktop (session id), remembered.
+    SwitchDesktop(String),
     /// Open the on-screen keyboard for something, with its current text.
     OpenOsk(osk::For, String),
     /// Mouse on an on-screen key: (row, column).
@@ -310,7 +317,41 @@ fn game_actions(app: &App, g: &GameRow) -> Vec<Entry> {
     v
 }
 
+/// What the login-session part of the menu is asking about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionAsk {
+    Power(crate::session::Power),
+    ChooseDesktop,
+}
+
+fn session_entries(app: &App) -> Option<Vec<Entry>> {
+    use crate::session::Power;
+    let ask = app.session_ask?;
+    let mut v = Vec::new();
+    match ask {
+        SessionAsk::Power(p) => {
+            let what = if p == Power::Off { "Power off" } else { "Restart" };
+            let running = app.running.len();
+            v.push(Entry { label: if running > 0 { format!("{what} now ({running} game running)") } else { format!("{what} now") }, on_confirm: Some(Message::Console(Msg::PowerNow(p))) });
+        }
+        SessionAsk::ChooseDesktop => {
+            let ds = crate::session::desktops();
+            if ds.is_empty() {
+                v.push(Entry { label: "No desktop installed".into(), on_confirm: None });
+            }
+            for d in ds {
+                v.push(Entry { label: format!("Use {}{}", d.name, if d.wayland { "" } else { " (X11)" }), on_confirm: Some(Message::Console(Msg::SwitchDesktop(d.id))) });
+            }
+        }
+    }
+    v.push(Entry { label: "Back".into(), on_confirm: Some(Message::Console(Msg::SessionCancel)) });
+    Some(v)
+}
+
 fn menu_entries(app: &App) -> Vec<Entry> {
+    if let Some(v) = session_entries(app) {
+        return v;
+    }
     let mut v = Vec::new();
     if app.quit_ask {
         let n = app.transfers.active().count();
@@ -329,8 +370,24 @@ fn menu_entries(app: &App) -> Vec<Entry> {
     v.push(Entry { label: if busy > 0 { format!("Downloads ({busy} now)") } else { "Downloads".into() }, on_confirm: Some(Message::Console(Msg::OpenDownloads)) });
     v.push(Entry { label: "Bigger text".into(), on_confirm: Some(Message::Zoom(1)) });
     v.push(Entry { label: "Smaller text".into(), on_confirm: Some(Message::Zoom(-1)) });
-    v.push(Entry { label: "Desktop mode".into(), on_confirm: Some(Message::Console(Msg::ToDesktop)) });
-    v.push(Entry { label: "Exit Hearth".into(), on_confirm: Some(Message::Exit) });
+    if crate::session::in_session() {
+        // Hearth is the login session: its way out is the system's.
+        let chosen = &app.ctx.config.console.desktop_session;
+        let desk = crate::session::desktops().into_iter().find(|d| &d.id == chosen);
+        match desk {
+            Some(d) => {
+                v.push(Entry { label: format!("Switch to {}", d.name), on_confirm: Some(Message::Console(Msg::SwitchDesktop(d.id))) });
+                v.push(Entry { label: "Change desktop".into(), on_confirm: Some(Message::Console(Msg::SessionAsk(SessionAsk::ChooseDesktop))) });
+            }
+            None => v.push(Entry { label: "Switch to desktop".into(), on_confirm: Some(Message::Console(Msg::SessionAsk(SessionAsk::ChooseDesktop))) }),
+        }
+        v.push(Entry { label: "Restart".into(), on_confirm: Some(Message::Console(Msg::SessionAsk(SessionAsk::Power(crate::session::Power::Restart)))) });
+        v.push(Entry { label: "Power off".into(), on_confirm: Some(Message::Console(Msg::SessionAsk(SessionAsk::Power(crate::session::Power::Off)))) });
+        v.push(Entry { label: "Log out".into(), on_confirm: Some(Message::Exit) });
+    } else {
+        v.push(Entry { label: "Desktop mode".into(), on_confirm: Some(Message::Console(Msg::ToDesktop)) });
+        v.push(Entry { label: "Exit Hearth".into(), on_confirm: Some(Message::Exit) });
+    }
     v
 }
 
@@ -451,6 +508,36 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
         Msg::OpenDownloads => {
             if let Some(c) = app.console.as_mut() {
                 c.focus = Focus::Downloads(0);
+            }
+            return Task::none();
+        }
+        Msg::SessionAsk(a) => {
+            app.session_ask = Some(a);
+            return Task::none();
+        }
+        Msg::SessionCancel => {
+            app.session_ask = None;
+            return Task::none();
+        }
+        Msg::PowerNow(p) => {
+            app.session_ask = None;
+            if let Err(e) = crate::session::power(p) {
+                tracing::warn!("power action: {e}");
+            }
+            return Task::none();
+        }
+        Msg::SwitchDesktop(id) => {
+            app.session_ask = None;
+            let Some(d) = crate::session::desktops().into_iter().find(|d| d.id == id) else { return Task::none() };
+            if app.ctx.config.console.desktop_session != d.id {
+                app.ctx.config.console.desktop_session = d.id.clone();
+                if let Err(e) = app.ctx.save_config() {
+                    tracing::warn!("saving the desktop choice: {e}");
+                }
+            }
+            match crate::session::request_desktop(&d) {
+                Ok(()) => return iced::exit(),
+                Err(e) => tracing::warn!("switching to {}: {e}", d.name),
             }
             return Task::none();
         }

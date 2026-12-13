@@ -823,3 +823,40 @@ ts	id	event	commit	hash	note	result
 2026-12-13T07:41:23Z	m2-session-strict	mutate	a816e1b	7b4e15d73879d6cc	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/m2-session-strict.txt	killed 7 of 7
 2026-12-13T07:48:09Z	m2-hearth-session	mutate	a816e1b	eecb755946fc9144	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/m2-hearth-session.txt	killed 7 of 7
 2026-12-13T07:48:27Z	m2-getter-family	mutate	a816e1b	f024efa4b91206dd	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/m2-getter-family.txt	killed 3 of 3
+2026-12-13T08:07:27Z	sc-answers-nothing	run	25e6c34	45cc01a6261cc5cc	exit 0, 0.3 s	holds
+2026-12-13T08:07:28Z	sc-never-unwinds	run	25e6c34	45cc01a6261cc5cc	exit 0, 0.2 s	holds
+2026-12-13T08:07:28Z	sc-log-roundtrip	run	25e6c34	45cc01a6261cc5cc	exit 0, 0.2 s	holds
+2026-12-13T08:07:28Z	sc-interface-summary	run	25e6c34	45cc01a6261cc5cc	exit 0, 0.3 s	holds
+2026-12-13T08:07:28Z	sh-points-at-hearth	run	25e6c34	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T08:07:29Z	sh-real-untouched	run	25e6c34	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T08:07:29Z	sh-refuses-missing-lib	run	25e6c34	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T08:07:29Z	sh-stays-current	run	25e6c34	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T08:07:29Z	sc-lines-whole	run	25e6c34	45cc01a6261cc5cc	exit 0, 0.3 s	holds
+2026-12-13T08:07:30Z	sh-skips-replaced	run	25e6c34	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T08:07:30Z	sh-concurrent	run	25e6c34	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T08:07:30Z	m2-tables-match	run	25e6c34	41c4c73a1d221fc0	exit 0, 0.3 s	holds
+2026-12-13T08:07:30Z	m2-stub-identity	run	25e6c34	a48edba8459ff986	exit 0, 0.8 s	holds
+2026-12-13T08:07:31Z	m2-vtable-swap	run	25e6c34	f024efa4b91206dd	exit 0, 0.3 s	holds
+2026-12-13T08:07:32Z	m2-objects	run	25e6c34	e1a516d39b6d17a6	exit 0, 0.2 s	holds
+2026-12-13T08:07:32Z	m2-ownership	run	25e6c34	0c6a73cc238f9f9b	exit 0, 0.2 s	holds
+2026-12-13T08:07:32Z	m2-session-strict	run	25e6c34	7b4e15d73879d6cc	exit 0, 0.2 s	holds
+2026-12-13T08:07:32Z	m2-hearth-session	run	25e6c34	eecb755946fc9144	exit 0, 0.6 s	holds
+2026-12-13T08:07:33Z	m2-runtime-dir	run	25e6c34	eecb755946fc9144	exit 0, 0.6 s	holds
+2026-12-13T08:07:33Z	m2-getter-family	run	25e6c34	f024efa4b91206dd	exit 0, 0.2 s	holds
+2026-12-13T08:07:34Z	m2-session-load	run	25e6c34	7b4e15d73879d6cc	exit 0, 0.2 s	holds
+2026-12-13T08:07:34Z	m2-abi-cpp	run	25e6c34	e6b85a740856b69b	exit 0, 0.8 s	holds
+2026-12-13T08:07:35Z	m3-schema	run	25e6c34	13a092efc9dcd770	exit 0, 9.9 s	holds
+2026-12-13T08:07:45Z	m3-callbacks	run	25e6c34	b2311a5febdf8919	exit 0, 0.3 s	holds
+2026-12-13T08:07:45Z	m3-wire	run	25e6c34	5f6de1f636cdff90	exit 0, 0.2 s	holds
+2026-12-13T08:07:45Z	m3-link-client	run	25e6c34	cd1636a8158eba5d	exit 0, 0.3 s	holds
+2026-12-13T08:07:45Z	m3-stats-methods	run	25e6c34	c7a11976d8fe1f4b	exit 0, 0.3 s	holds
+2026-12-13T08:07:46Z	m3-link-server	run	25e6c34	2d3053b1deb7eda9	exit 0, 0.7 s	holds
+2026-12-13T08:07:46Z	m3-presence	run	25e6c34	2ef408ff0765de60	exit 0, 0.4 s	holds
+2026-12-13T08:07:47Z	m3-logged-on	run	25e6c34	f024efa4b91206dd	exit 0, 0.2 s	holds
+2026-12-13T08:07:47Z	m3-abi-stats	run	25e6c34	bfd40fc4c30fec27	exit 0, 0.8 s	holds
+2026-12-13T08:07:48Z	m4-ticket	run	25e6c34	0c6a73cc238f9f9b	exit 0, 0.2 s	holds
+2026-12-13T08:07:48Z	m4-dlc	run	25e6c34	0686e7e035d9bcf4	exit 0, 0.7 s	holds
+2026-12-13T08:07:49Z	m4-deprecated-getter	run	25e6c34	f024efa4b91206dd	exit 0, 0.2 s	holds
+2026-12-13T08:07:49Z	m4-authticket	run	25e6c34	a9d5d1c81f6d0a9b	exit 0, 0.4 s	holds
+2026-12-13T08:07:49Z	m4-auth-methods	run	25e6c34	cd44c2e4550564fc	exit 0, 0.7 s	holds
+2026-12-13T08:07:50Z	m4-encticket	run	25e6c34	cd44c2e4550564fc	exit 0, 0.8 s	holds

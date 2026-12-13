@@ -113,6 +113,9 @@ pub struct App {
     dl_filter: Option<hearth_core::downloads::Kind>,
     /// Quitting was asked for while downloads run: confirm first.
     pub(crate) quit_ask: bool,
+    /// Login session: a power action or the desktop choice waiting for a
+    /// confirm in the console menu.
+    pub(crate) session_ask: Option<super::ui::console::SessionAsk>,
     /// Library chosen for new installs (None: most free space).
     install_library: Option<PathBuf>,
     /// Steam libraries for the install picker (refreshed on page open).
@@ -252,6 +255,7 @@ impl App {
             transfers: hearth_core::downloads::Downloads::in_memory(),
             dl_filter: None,
             quit_ask: false,
+            session_ask: None,
             install_library: None,
             libraries: Vec::new(),
             console: None,

@@ -101,11 +101,14 @@ pub struct ConsoleConfig {
     /// Theme folder name under `~/.local/share/hearth/themes/`
     /// ("default" = the built-in theme unless that folder exists).
     pub theme: String,
+    /// In Hearth's login session: the desktop "Switch to desktop" starts
+    /// (session file id, e.g. "plasma"); empty = ask.
+    pub desktop_session: String,
 }
 
 impl Default for ConsoleConfig {
     fn default() -> Self {
-        Self { layout: "home_tiles".into(), reduce_motion: false, theme: "default".into() }
+        Self { layout: "home_tiles".into(), reduce_motion: false, theme: "default".into(), desktop_session: String::new() }
     }
 }
 

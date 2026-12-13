@@ -27,6 +27,7 @@ mod nexus;
 mod nexus_cli;
 mod mods_cli;
 mod steam_cli;
+mod session;
 mod steamlink;
 mod steam_install;
 mod runners_cli;
@@ -73,6 +74,11 @@ enum Command {
     Epic {
         #[command(subcommand)]
         action: EpicAction,
+    },
+    /// Hearth as a login-screen session (console mode in gamescope).
+    Session {
+        #[command(subcommand)]
+        action: SessionAction,
     },
     /// Start a game or app and wait until it exits (records playtime).
     Launch {
@@ -284,6 +290,17 @@ enum LibraryAction {
 }
 
 #[derive(Debug, Subcommand)]
+enum SessionAction {
+    /// Run the session (what the login screen starts).
+    Run,
+    /// Print the login-screen entry; install it as root, e.g.
+    /// `hearth session desktop-file | sudo tee /usr/local/share/wayland-sessions/hearth.desktop`.
+    DesktopFile,
+    /// List the desktops "Switch to desktop" can start.
+    Desktops,
+}
+
+#[derive(Debug, Subcommand)]
 enum SteamAction {
     /// Show the saved Steam account and how long its sign-in stays valid.
     Status,
@@ -335,6 +352,19 @@ fn main() -> anyhow::Result<()> {
         return nexus_cli::handle_link(link);
     }
     match cli.command {
+        Some(Command::Session { action }) => match action {
+            SessionAction::Run => session::run(),
+            SessionAction::DesktopFile => {
+                print!("{}", session::desktop_file(&std::env::current_exe()?));
+                Ok(())
+            }
+            SessionAction::Desktops => {
+                for d in session::desktops() {
+                    println!("{:<12} {}{}", d.id, d.name, if d.wayland { "" } else { " (X11)" });
+                }
+                Ok(())
+            }
+        },
         Some(Command::Steam { action }) => {
             let ctx = context::Context::open()?;
             match action {
