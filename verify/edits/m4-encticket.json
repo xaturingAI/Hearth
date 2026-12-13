@@ -1,0 +1,38 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/auth_methods.rs",
+  "find": "    if crate::session::current().is_none() || !(0..=1024).contains(&len) {",
+  "replace": "    if !(0..=1024).contains(&len) {",
+  "why": "ticket without a session"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/auth_methods.rs",
+  "find": "        if e == 1 {\n            *ENCRYPTED",
+  "replace": "        if true {\n            *ENCRYPTED",
+  "why": "refused ticket kept"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/auth_methods.rs",
+  "find": "        callbacks::complete(call, ENCRYPTED_TICKET_RESPONSE, e.to_le_bytes().to_vec(), e != 1);",
+  "replace": "        callbacks::complete(call, ENCRYPTED_TICKET_RESPONSE, e.to_le_bytes().to_vec(), false);",
+  "why": "failure not reported"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/auth_methods.rs",
+  "find": "    if buf.is_null() || max < 0 || t.len() > max as usize {\n        return false;\n    }\n    // SAFETY: checked size.",
+  "replace": "    if buf.is_null() || max < 0 {\n        return false;\n    }\n    // SAFETY: checked size.",
+  "why": "buffer overrun"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/auth_methods.rs",
+  "find": "            (e == 1 || t.is_empty()).then_some((e, t))",
+  "replace": "            Some((e, t))",
+  "why": "ticket with failure accepted"
+ },
+ {
+  "file": "apps/hearth/src/steamlink.rs",
+  "find": "        let Some(userdata) = unhex(hexdata).filter(|u| u.len() <= hearth_steam::authticket::MAX_USERDATA) else",
+  "replace": "        let Some(userdata) = unhex(hexdata) else",
+  "why": "no user data cap"
+ }
+]

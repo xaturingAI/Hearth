@@ -271,3 +271,35 @@ forces an achievement unlock on the real account.
   Live: Dark Souls 2 online works; Valve reported its server's check OK.
 - Left in M4: Steam Cloud (FF8 "Remote sync"), web API tickets
   (`GetAuthTicketForWebApi`), encrypted app tickets.
+
+## M4 part 2 plan: Steam Cloud (2026-12-13, shown to the owner before coding)
+
+Two kinds, both Valve's Cloud service (`steammessages_cloud.steamclient`):
+- **Steam Auto-Cloud** (most games, FF8's "Remote sync"): the client syncs
+  files matching the app's `ufs` rules (app info: save folders/patterns per
+  OS, e.g. `WinMyDocuments/…`) before the game starts and after it exits.
+  The game makes no calls.
+- **ISteamRemoteStorage API** (FileWrite/FileRead/GetFileCount…): the game
+  reads and writes cloud files through the client.
+
+Protocol: `Cloud.GetAppFileChangelist` (what Valve has, with change
+numbers and SHA-1s), `Cloud.ClientFileDownload` (a URL to fetch),
+`Cloud.BeginAppUploadBatch` / `ClientBeginFileUpload` (HTTP PUT to the
+given URL) / `ClientCommitFileUpload` / `CompleteAppUploadBatch`,
+`ClientDeleteFile`.
+
+Safety first (saves are irreplaceable):
+1. **Read-only first**: `hearth steam cloud <app>` lists Valve's files vs
+   local files (size, SHA-1, time) and maps the `ufs` paths into the Wine
+   prefix. No writes anywhere.
+2. **Before any change, a backup**: every local file Hearth would replace
+   and every cloud file it would overwrite is copied to
+   `~/.local/share/hearth/backups/cloud/<app>/<time>/` first.
+3. **Download on start** only when Valve's copy is newer and the local
+   file is unchanged since the last sync (Hearth keeps the last-synced
+   SHA-1s, like Steam's `remotecache.vdf`); otherwise it stops and asks
+   (conflict: keep local / keep cloud), never guessing.
+4. **Upload on exit** only files that changed during the session.
+5. RemoteStorage API on top of the same store, after Auto-Cloud works.
+Test order: a game with tiny saves first, read-only, then download into a
+copy of the prefix, then a real round trip with the owner watching.

@@ -1,0 +1,26 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --lib encrypted_ticket_through_call_result && cargo test -q -p hearth --bin hearth steamlink
+# defect: crates/hearth-steamclient/src/auth_methods.rs:131 edit: ticket without a session
+# exit: 101
+# digest: 99a31a23a06bb0f2
+FAIL  m4-encticket. a planted defect made the check fail at crates/hearth-steamclient/src/auth_methods.rs:131: edit: ticket without a session (exit 101)
+running 1 test
+auth_methods::tests::encrypted_ticket_through_call_result --- FAILED
+
+failures:
+
+---- auth_methods::tests::encrypted_ticket_through_call_result stdout ----
+
+thread 'auth_methods::tests::encrypted_ticket_through_call_result' (606238) panicked at crates/hearth-steamclient/src/auth_methods.rs:319:13:
+assertion `left == right` failed: no session
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    auth_methods::tests::encrypted_ticket_through_call_result
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p hearth-steamclient --lib`

@@ -662,3 +662,56 @@ ts	id	event	commit	hash	note	result
 2026-12-13T06:02:53Z	m2-hearth-session	sync	4c77585	0ce87442c0eed081	launch.rs: anti-cheat check now takes the user's per-game choice; ownership-before-session and runtime-dir rules unchanged	holds
 2026-12-13T06:02:53Z	m2-runtime-dir	run	4c77585	0ce87442c0eed081	exit 0, 0.7 s	holds
 2026-12-13T06:02:54Z	m2-runtime-dir	sync	4c77585	0ce87442c0eed081	launch.rs: anti-cheat check now takes the user's per-game choice; ownership-before-session and runtime-dir rules unchanged	holds
+2026-12-13T06:26:53Z	m4-encticket	add	66b03de	987b9285ba83e109	An encrypted app ticket comes only from Valve through Hearth: requested only with a session and at most 1 KiB of user data, answered by a call result (154) with Valve's result (failed unless OK); only an OK ticket is kept and handed out, and only if it fits the game's buffer (its size is told either way); the link refuses bad user data	unchecked
+2026-12-13T06:26:53Z	m4-encticket	run	66b03de	987b9285ba83e109	exit 0, 10.2 s	holds
+2026-12-13T06:34:18Z	m4-encticket	mutate	66b03de	987b9285ba83e109	killed 5, survived 1, invalid 0. 6 planted. Report in verify/mutation/m4-encticket.txt	killed 5 of 6
+2026-12-13T06:41:53Z	m4-encticket	mutate	66b03de	cd44c2e4550564fc	killed 6, survived 0, invalid 0. 6 planted. Report in verify/mutation/m4-encticket.txt	killed 6 of 6
+2026-12-13T06:42:10Z	sc-answers-nothing	run	66b03de	45cc01a6261cc5cc	exit 0, 3.5 s	holds
+2026-12-13T06:42:14Z	sc-never-unwinds	run	66b03de	45cc01a6261cc5cc	exit 0, 0.3 s	holds
+2026-12-13T06:42:14Z	sc-log-roundtrip	run	66b03de	45cc01a6261cc5cc	exit 0, 0.2 s	holds
+2026-12-13T06:42:14Z	sc-interface-summary	run	66b03de	45cc01a6261cc5cc	exit 0, 0.2 s	holds
+2026-12-13T06:42:14Z	sh-points-at-hearth	run	66b03de	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T06:42:15Z	sh-real-untouched	run	66b03de	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T06:42:15Z	sh-refuses-missing-lib	run	66b03de	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T06:42:15Z	sh-stays-current	run	66b03de	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T06:42:15Z	sc-lines-whole	run	66b03de	45cc01a6261cc5cc	exit 0, 0.3 s	holds
+2026-12-13T06:42:16Z	sh-skips-replaced	run	66b03de	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T06:42:16Z	sh-concurrent	run	66b03de	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T06:42:16Z	m2-tables-match	run	66b03de	dfa766035d98d651	exit 0, 0.3 s	holds
+2026-12-13T06:42:16Z	m2-stub-identity	run	66b03de	3690d5162db9bb9f	exit 0, 0.7 s	holds
+2026-12-13T06:42:17Z	m2-vtable-swap	run	66b03de	878becc6ad7e316e	exit 0, 0.3 s	holds
+2026-12-13T06:42:17Z	m2-objects	run	66b03de	f156fc05b116fdbe	exit 0, 0.2 s	holds
+2026-12-13T06:42:18Z	m2-ownership	run	66b03de	848a373b86182c97	exit 0, 0.3 s	holds
+2026-12-13T06:42:18Z	m2-session-strict	run	66b03de	7b4e15d73879d6cc	exit 0, 0.3 s	holds
+2026-12-13T06:42:18Z	m2-hearth-session	run	66b03de	a9c05d7bb4630eb1	exit 0, 13.3 s	holds
+2026-12-13T06:42:31Z	m2-runtime-dir	run	66b03de	a9c05d7bb4630eb1	exit 0, 0.7 s	holds
+2026-12-13T06:42:32Z	m2-getter-family	run	66b03de	878becc6ad7e316e	exit 0, 0.2 s	holds
+2026-12-13T06:42:32Z	m2-session-load	run	66b03de	7b4e15d73879d6cc	exit 0, 0.2 s	holds
+2026-12-13T06:42:33Z	m2-abi-cpp	run	66b03de	4f422c2afe3e7aa3	exit 0, 7.7 s	holds
+2026-12-13T06:42:40Z	m3-schema	run	66b03de	13a092efc9dcd770	exit 0, 8.7 s	holds
+2026-12-13T06:42:49Z	m3-callbacks	run	66b03de	b2311a5febdf8919	exit 0, 0.3 s	holds
+2026-12-13T06:42:49Z	m3-wire	run	66b03de	5f6de1f636cdff90	exit 0, 0.2 s	holds
+2026-12-13T06:42:50Z	m3-link-client	run	66b03de	cd1636a8158eba5d	exit 0, 0.3 s	holds
+2026-12-13T06:42:50Z	m3-stats-methods	run	66b03de	c7a11976d8fe1f4b	exit 0, 0.3 s	holds
+2026-12-13T06:42:50Z	m3-link-server	run	66b03de	2d3053b1deb7eda9	exit 0, 0.6 s	holds
+2026-12-13T06:42:51Z	m3-presence	run	66b03de	2ef408ff0765de60	exit 0, 0.4 s	holds
+2026-12-13T06:42:51Z	m3-logged-on	run	66b03de	878becc6ad7e316e	exit 0, 0.2 s	holds
+2026-12-13T06:42:51Z	m3-abi-stats	run	66b03de	bfd40fc4c30fec27	exit 0, 0.8 s	holds
+2026-12-13T06:42:52Z	m4-ticket	run	66b03de	848a373b86182c97	exit 0, 0.3 s	holds
+2026-12-13T06:42:53Z	m4-dlc	run	66b03de	1d432b52966707d4	exit 0, 0.7 s	holds
+2026-12-13T06:42:53Z	m4-deprecated-getter	run	66b03de	878becc6ad7e316e	exit 0, 0.3 s	holds
+2026-12-13T06:42:53Z	m4-authticket	run	66b03de	a9d5d1c81f6d0a9b	exit 0, 0.5 s	holds
+2026-12-13T06:42:54Z	m4-auth-methods	run	66b03de	cd44c2e4550564fc	exit 0, 0.9 s	holds
+2026-12-13T06:42:55Z	m4-encticket	run	66b03de	cd44c2e4550564fc	exit 0, 0.9 s	holds
+2026-12-13T06:42:56Z	m2-hearth-session	run	66b03de	a9c05d7bb4630eb1	exit 0, 0.7 s	holds
+2026-12-13T06:42:57Z	m2-hearth-session	sync	66b03de	a9c05d7bb4630eb1	change adds encrypted app tickets (auth_methods, link encticket); behaviour of this property unchanged and its check passes	holds
+2026-12-13T06:42:57Z	m2-runtime-dir	run	66b03de	a9c05d7bb4630eb1	exit 0, 0.8 s	holds
+2026-12-13T06:42:58Z	m2-runtime-dir	sync	66b03de	a9c05d7bb4630eb1	change adds encrypted app tickets (auth_methods, link encticket); behaviour of this property unchanged and its check passes	holds
+2026-12-13T06:42:59Z	m3-link-server	run	66b03de	2d3053b1deb7eda9	exit 0, 0.6 s	holds
+2026-12-13T06:43:00Z	m3-link-server	sync	66b03de	2d3053b1deb7eda9	change adds encrypted app tickets (auth_methods, link encticket); behaviour of this property unchanged and its check passes	holds
+2026-12-13T06:43:00Z	m4-authticket	run	66b03de	a9d5d1c81f6d0a9b	exit 0, 0.4 s	holds
+2026-12-13T06:43:01Z	m4-authticket	sync	66b03de	a9d5d1c81f6d0a9b	change adds encrypted app tickets (auth_methods, link encticket); behaviour of this property unchanged and its check passes	holds
+2026-12-13T06:43:01Z	m4-auth-methods	run	66b03de	cd44c2e4550564fc	exit 0, 0.8 s	holds
+2026-12-13T06:43:02Z	m4-auth-methods	sync	66b03de	cd44c2e4550564fc	change adds encrypted app tickets (auth_methods, link encticket); behaviour of this property unchanged and its check passes	holds
+2026-12-13T06:43:02Z	m4-encticket	run	66b03de	cd44c2e4550564fc	exit 0, 0.9 s	holds
+2026-12-13T06:43:03Z	m4-encticket	sync	66b03de	cd44c2e4550564fc	change adds encrypted app tickets (auth_methods, link encticket); behaviour of this property unchanged and its check passes	holds

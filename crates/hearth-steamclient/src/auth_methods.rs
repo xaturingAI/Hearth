@@ -24,6 +24,7 @@ static NEXT: AtomicU32 = AtomicU32::new(1);
 #[cfg(test)]
 pub(crate) fn reset() {
     TICKETS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    *ENCRYPTED.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 /// `GetAuthSessionTicketResponse_t`: u32 handle, u32 result; 8 bytes.
@@ -99,6 +100,84 @@ pub fn cancel(handle: u32) {
     });
 }
 
+pub const ENCRYPTED_TICKET_RESPONSE: i32 = 154;
+
+/// The last encrypted app ticket Valve sent (what `GetEncryptedAppTicket`
+/// hands out).
+static ENCRYPTED: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+
+/// Reads the link's `encticket` answer: (Valve's result, ticket).
+pub fn parse_encrypted(a: &str) -> Option<(u32, Vec<u8>)> {
+    let body = a.strip_suffix("\nend\n")?;
+    let f: Vec<&str> = body.split('\t').collect();
+    match f[..] {
+        ["encticket", e, hex] => {
+            let e: u32 = e.parse().ok()?;
+            let t = if hex.is_empty() { Vec::new() } else { unhex(hex)? };
+            (e == 1 || t.is_empty()).then_some((e, t))
+        }
+        _ => None,
+    }
+}
+
+/// `RequestEncryptedAppTicket(data, len)`: asks Valve (through Hearth) on
+/// the worker; the call result is `EncryptedAppTicketResponse_t` (154,
+/// Valve's result). 0 without a session or with more than 1 KiB of data.
+///
+/// # Safety
+/// `data` has `len` readable bytes or is null.
+pub unsafe fn request_encrypted(data: *const c_void, len: i32) -> u64 {
+    crate::record("Answer", Some("ISteamUser::RequestEncryptedAppTicket"));
+    if crate::session::current().is_none() || !(0..=1024).contains(&len) {
+        return 0;
+    }
+    let userdata = if data.is_null() || len == 0 {
+        Vec::new()
+    } else {
+        // SAFETY: caller's buffer of `len` bytes.
+        unsafe { std::slice::from_raw_parts(data.cast::<u8>(), len as usize) }.to_vec()
+    };
+    let call = callbacks::new_call();
+    link::spawn(move || {
+        let hex: String = userdata.iter().map(|b| format!("{b:02x}")).collect();
+        let (e, t) = link::request(&format!("encticket\t{hex}\n"), Duration::from_secs(20)).and_then(|a| parse_encrypted(&a)).unwrap_or((3, Vec::new()));
+        if e == 1 {
+            *ENCRYPTED.lock().unwrap_or_else(|p| p.into_inner()) = Some(t);
+        }
+        callbacks::complete(call, ENCRYPTED_TICKET_RESPONSE, e.to_le_bytes().to_vec(), e != 1);
+    });
+    call
+}
+
+/// `GetEncryptedAppTicket(buf, max, *len)`: the last ticket, if it fits.
+///
+/// # Safety
+/// `buf` has `max` writable bytes or is null; `len` is null or writable.
+pub unsafe fn get_encrypted(buf: *mut c_void, max: i32, len: *mut u32) -> bool {
+    let g = ENCRYPTED.lock().unwrap_or_else(|p| p.into_inner());
+    let Some(t) = g.as_ref() else { return false };
+    if !len.is_null() {
+        // SAFETY: caller's pointer.
+        unsafe { len.write(t.len() as u32) };
+    }
+    if buf.is_null() || max < 0 || t.len() > max as usize {
+        return false;
+    }
+    // SAFETY: checked size.
+    unsafe { std::ptr::copy_nonoverlapping(t.as_ptr(), buf.cast::<u8>(), t.len()) };
+    true
+}
+
+unsafe extern "C" fn request_encrypted_app_ticket(_this: *mut c_void, data: *const c_void, len: i32) -> u64 {
+    // SAFETY: the game's arguments.
+    crate::guard(0, || unsafe { request_encrypted(data, len) })
+}
+
+unsafe extern "C" fn get_encrypted_app_ticket(_this: *mut c_void, buf: *mut c_void, max: i32, len: *mut u32) -> i8 {
+    // SAFETY: the game's arguments.
+    crate::guard(0, || i8::from(unsafe { get_encrypted(buf, max, len) }))
+}
+
 unsafe extern "C" fn get_auth_session_ticket(_this: *mut c_void, buf: *mut c_void, cap: i32, len: *mut u32) -> u32 {
     // SAFETY: the game's arguments.
     crate::guard(0, || unsafe { get_ticket(buf, cap, len) })
@@ -129,6 +208,14 @@ pub fn implemented(family: &str, name: &str, sig: &str) -> Option<Slot> {
         ("ISteamUser", "GetAuthSessionTicket", "uint32_t(void *, int32_t, uint32_t *)") => slot!(get_auth_session_ticket as G, G),
         ("ISteamUser", "GetAuthSessionTicket", "uint32_t(void *, int32_t, uint32_t *, const SteamNetworkingIdentity_144 *)") => slot!(get_auth_session_ticket_id as GI, GI),
         ("ISteamUser", "CancelAuthTicket", "void(uint32_t)") => slot!(cancel_auth_ticket as C, C),
+        ("ISteamUser", "RequestEncryptedAppTicket", "uint64_t(void *, int32_t)") => {
+            type R = unsafe extern "C" fn(*mut c_void, *const c_void, i32) -> u64;
+            slot!(request_encrypted_app_ticket as R, R)
+        }
+        ("ISteamUser", "GetEncryptedAppTicket", "int8_t(void *, int32_t, uint32_t *)") => {
+            type E = unsafe extern "C" fn(*mut c_void, *mut c_void, i32, *mut u32) -> i8;
+            slot!(get_encrypted_app_ticket as E, E)
+        }
         _ => return None,
     })
 }
@@ -213,6 +300,49 @@ mod tests {
             let h = unsafe { get_ticket(buf.as_mut_ptr().cast(), 8, &mut len) };
             assert_ne!(h, 0);
             assert_eq!(first_callback(), Some((AUTH_TICKET_RESPONSE, ticket_response(h, 2))));
+            *crate::session::TEST_SESSION.lock().unwrap() = None;
+        });
+    }
+
+    /// en-ticket: an encrypted ticket comes from Hearth (Valve) via a call
+    /// result with Valve's result; only an OK ticket is handed out, and
+    /// only if it fits; nothing without a session.
+    #[test]
+    fn encrypted_ticket_through_call_result() {
+        crate::with_log(|_| {
+            let d = tempfile::tempdir().unwrap();
+            let seen = link::test_server(d.path(), |req| match req {
+                "encticket\t0a0b\n" => Some("encticket\t1\tc0ffee\nend\n".into()),
+                _ => Some("encticket\t21\t\nend\n".into()),
+            });
+            let data = [0x0au8, 0x0b];
+            assert_eq!(unsafe { request_encrypted(data.as_ptr().cast(), 2) }, 0, "no session");
+            *crate::session::TEST_SESSION.lock().unwrap() = Some(crate::session::test_sample());
+            assert_eq!(unsafe { request_encrypted(data.as_ptr().cast(), 1025) }, 0, "too much data");
+            let call = unsafe { request_encrypted(data.as_ptr().cast(), 2) };
+            assert_ne!(call, 0);
+            let (id, bytes) = (0..500).find_map(|_| first_callback().or_else(|| { std::thread::sleep(Duration::from_millis(10)); None })).unwrap();
+            assert_eq!((id, bytes), (callbacks::API_CALL_COMPLETED, callbacks::api_call_completed(call, ENCRYPTED_TICKET_RESPONSE, 4)));
+            let mut r = [0u8; 4];
+            let mut failed = 9u8;
+            assert!(unsafe { callbacks::result(call, r.as_mut_ptr().cast(), 4, ENCRYPTED_TICKET_RESPONSE, &mut failed) });
+            assert_eq!((u32::from_le_bytes(r), failed), (1, 0), "{:?}", seen.lock().unwrap());
+            let mut buf = [0u8; 8];
+            let mut len = 0u32;
+            assert!(unsafe { get_encrypted(buf.as_mut_ptr().cast(), 8, &mut len) });
+            assert_eq!(&buf[..len as usize], &[0xc0, 0xff, 0xee]);
+            assert!(!unsafe { get_encrypted(buf.as_mut_ptr().cast(), 2, &mut len) }, "too small");
+            assert_eq!(len, 3, "size told even when it does not fit");
+            // A refusal: failed call result, old ticket kept, nothing new.
+            let call2 = unsafe { request_encrypted(std::ptr::null(), 0) };
+            let _ = (0..500).find_map(|_| first_callback().or_else(|| { std::thread::sleep(Duration::from_millis(10)); None })).unwrap();
+            assert!(unsafe { callbacks::result(call2, r.as_mut_ptr().cast(), 4, ENCRYPTED_TICKET_RESPONSE, &mut failed) });
+            assert_eq!((u32::from_le_bytes(r), failed), (21, 1));
+            assert!(unsafe { get_encrypted(buf.as_mut_ptr().cast(), 8, &mut len) });
+            assert_eq!(&buf[..len as usize], &[0xc0, 0xff, 0xee], "the refusal did not replace the good ticket");
+            assert_eq!(seen.lock().unwrap().as_slice(), ["encticket\t0a0b\n", "encticket\t\n"]);
+            assert_eq!(parse_encrypted("encticket\t2\tc0ffee\nend\n"), None, "a ticket with a failure result is refused");
+            assert_eq!(parse_encrypted("encticket\t1\tc0f\nend\n"), None);
             *crate::session::TEST_SESSION.lock().unwrap() = None;
         });
     }

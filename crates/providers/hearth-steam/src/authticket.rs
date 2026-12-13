@@ -145,6 +145,34 @@ impl AuthTickets {
     }
 }
 
+/// Largest user data a game may put into an encrypted app ticket.
+pub const MAX_USERDATA: usize = 1024;
+
+/// An encrypted app ticket for `appid` (`ISteamUser::RequestEncryptedAppTicket`):
+/// Valve encrypts it with the game developer's key, so only the game's own
+/// servers can read it. Returns Valve's result and the ticket as the
+/// serialized `EncryptedAppTicket` message (what Steam's client hands the
+/// game; empty unless the result is OK).
+pub async fn encrypted_app_ticket(conn: &Connection, appid: u32, userdata: &[u8]) -> Result<(i32, Vec<u8>)> {
+    use steam_vent_proto_common::protobuf::Message;
+    use steam_vent_proto_steam::steammessages_clientserver::{CMsgClientRequestEncryptedAppTicket, CMsgClientRequestEncryptedAppTicketResponse};
+    if userdata.len() > MAX_USERDATA {
+        return Err(crate::SteamError::Content("encrypted app ticket user data too long".into()));
+    }
+    let mut req = CMsgClientRequestEncryptedAppTicket::new();
+    req.set_app_id(appid);
+    req.set_userdata(userdata.to_vec());
+    let resp: CMsgClientRequestEncryptedAppTicketResponse = conn.job(req).await?;
+    if resp.app_id() != appid {
+        return Err(crate::SteamError::Content(format!("Steam sent an encrypted ticket for app {}", resp.app_id())));
+    }
+    let bytes = match resp.encrypted_app_ticket.as_ref() {
+        Some(t) if resp.eresult() == 1 => t.write_to_bytes().map_err(|e| crate::SteamError::Content(e.to_string()))?,
+        _ => Vec::new(),
+    };
+    Ok((resp.eresult(), bytes))
+}
+
 /// Logs Valve's word each time a game's server checked one of this
 /// connection's tickets (`CMsgClientTicketAuthComplete`; response 0 = OK).
 pub fn log_auth_results(conn: Connection, appid: u32) {

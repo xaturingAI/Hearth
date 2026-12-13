@@ -39,6 +39,8 @@ pub trait Valve: Send + Sync + 'static {
     /// listed it).
     fn auth_ticket(&self, g: &Game, ownership: &[u8]) -> impl std::future::Future<Output = Option<(Vec<u8>, u32, bool)>> + Send;
     fn cancel_ticket(&self, g: &Game, crc: u32) -> impl std::future::Future<Output = bool> + Send;
+    /// Valve's encrypted app ticket for this game: (result, ticket).
+    fn encrypted_ticket(&self, g: &Game, userdata: &[u8]) -> impl std::future::Future<Output = Option<(i32, Vec<u8>)>> + Send;
 }
 
 /// Valve through the account's connection. `online` is what the last
@@ -96,6 +98,9 @@ impl Valve for Live {
     }
     async fn cancel_ticket(&self, g: &Game, crc: u32) -> bool {
         self.auth.lock().await.cancel(g.appid, crc).await.unwrap_or(false)
+    }
+    async fn encrypted_ticket(&self, g: &Game, userdata: &[u8]) -> Option<(i32, Vec<u8>)> {
+        hearth_steam::authticket::encrypted_app_ticket(&self.conn, g.appid, userdata).await.map_err(|e| tracing::warn!(appid = g.appid, "encrypted app ticket: {e}")).ok()
     }
     fn online(&self) -> bool {
         self.online.load(std::sync::atomic::Ordering::Relaxed)
@@ -161,6 +166,13 @@ pub async fn answer(valve: &impl Valve, g: &Game, line: &str) -> String {
             None => "authticket\tfail\nend\n".into(),
         };
     }
+    if let Some(hexdata) = req.strip_prefix("encticket\t") {
+        let Some(userdata) = unhex(hexdata).filter(|u| u.len() <= hearth_steam::authticket::MAX_USERDATA) else { return "error\tbad user data\nend\n".into() };
+        return match valve.encrypted_ticket(g, &userdata).await {
+            Some((e, t)) => format!("encticket\t{e}\t{}\nend\n", hex(&t)),
+            None => "encticket\t3\t\nend\n".into(),
+        };
+    }
     if let Some(crc) = req.strip_prefix("cancelticket\t").and_then(|c| c.parse::<u32>().ok()) {
         return format!("cancelled\t{}\nend\n", u8::from(valve.cancel_ticket(g, crc).await));
     }
@@ -175,6 +187,13 @@ pub async fn answer(valve: &impl Valve, g: &Game, line: &str) -> String {
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+fn unhex(s: &str) -> Option<Vec<u8>> {
+    if !s.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..s.len()).step_by(2).map(|i| u8::from_str_radix(s.get(i..i + 2)?, 16).ok()).collect()
 }
 
 /// A peer may talk to the link only if it runs as this user.
@@ -262,6 +281,9 @@ mod tests {
         async fn cancel_ticket(&self, _g: &Game, crc: u32) -> bool {
             crc == 0xC0FFEE
         }
+        async fn encrypted_ticket(&self, _g: &Game, userdata: &[u8]) -> Option<(i32, Vec<u8>)> {
+            self.online.then(|| (1, [b"enc:".as_slice(), userdata].concat()))
+        }
     }
 
     fn ach(bit: u8, name: &str) -> AchDef {
@@ -326,6 +348,12 @@ mod tests {
             assert_eq!(answer(&f, &g, &format!("cancelticket\t{}\n", 0xC0FFEE)).await, "cancelled\t1\nend\n");
             assert_eq!(answer(&f, &g, "cancelticket\t5\n").await, "cancelled\t0\nend\n");
             assert_eq!(answer(&f, &g, "cancelticket\tx\n").await, "error\tunknown request\nend\n");
+            assert_eq!(answer(&f, &g, "encticket\t0102\n").await, "encticket\t1\t656e633a0102\nend\n");
+            assert_eq!(answer(&f, &g, "encticket\t\n").await, "encticket\t1\t656e633a\nend\n");
+            assert_eq!(answer(&f, &g, "encticket\t012\n").await, "error\tbad user data\nend\n");
+            assert_eq!(answer(&f, &g, &format!("encticket\t{}\n", "00".repeat(1025))).await, "error\tbad user data\nend\n");
+            let offline = Fake { online: false, stats: None, stored: None, seen: Mutex::new(vec![]) };
+            assert_eq!(answer(&offline, &g, "encticket\t\n").await, "encticket\t3\t\nend\n");
             let no_ticket = Game { app_ticket: None, ..g.clone() };
             assert_eq!(answer(&f, &no_ticket, "authticket\n").await, "authticket\tfail\nend\n", "no ownership ticket, no auth ticket");
             assert_eq!(answer(&f, &g, "store\tx\n").await, "error\tunknown request\nend\n");
