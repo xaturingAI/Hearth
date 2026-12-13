@@ -355,11 +355,7 @@ pub fn language_in_registry(text: &str) -> Option<String> {
 /// libc6-shim), whether or not the game uses Steam's API.
 fn direct_basics(db: &Database, appid: u32) -> Result<(), String> {
     let info = steam_app_info(db, appid).ok_or("no launch info from Steam yet (refresh the library)")?;
-    if info.windows_launches().is_empty() {
-        if let Some(store) = info.store_handoff() {
-            let name = if store.starts_with("steam2ea:") { "the EA app".to_owned() } else { format!("another store ({})", store.split(':').next().unwrap_or(store)) };
-            return Err(format!("Steam hands this game to {name}, which Hearth does not run yet"));
-        }
+    if info.windows_launches().is_empty() && info.store_handoff().is_none() {
         return Err("Steam lists no Windows launch entry".into());
     }
     if !Path::new(hearth_runners::PROTON_CACHYOS_DIR).join("proton").is_file() {
@@ -404,14 +400,34 @@ fn steam_direct_plan(
 
 fn direct_spec(db: &Database, config: &Config, appid: u32, install_dir: &Path, cfg: &LaunchConfig) -> Result<Plan, String> {
     let info = steam_app_info(db, appid).ok_or("no launch info")?;
-    let entry = info.windows_launches()[0].clone();
     let steamapps = install_dir.parent().and_then(Path::parent).ok_or("unexpected install path")?.to_path_buf();
+    let entry = match info.windows_launches().first() {
+        Some(e) => (*e).clone(),
+        // Steam hands the game to another store's app (EA: `steam2ea:`):
+        // open the link the way Windows does in the game's own prefix, with
+        // the program that store registered for it there.
+        None => {
+            let url = full_link(info.store_handoff().ok_or("Steam lists no Windows launch entry")?);
+            let pfx = steamapps.join("compatdata").join(appid.to_string()).join("pfx");
+            let handler = link_handler(&pfx, &url)?;
+            hearth_steam::appinfo::LaunchEntry {
+                executable: handler.to_string_lossy().into_owned(),
+                arguments: url,
+                working_dir: handler.parent().map(|d| d.to_string_lossy().into_owned()),
+                oslist: "windows".into(),
+                osarch: String::new(),
+                kind: String::new(),
+                betakey: None,
+                description: None,
+            }
+        }
+    };
     let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
     let steam_home = hearth_steam::local::find_steam_home(&home, config.steam.home.as_deref()).ok_or("no Steam home")?;
     let libraries: Vec<PathBuf> = hearth_steam::local::library_folders(&steam_home)
         .map(|f| f.into_iter().map(|l| l.path.join("steamapps")).collect())
         .unwrap_or_default();
-    let mut args: Vec<String> = entry.arguments.split_whitespace().map(str::to_owned).collect();
+    let mut args: Vec<String> = if entry.arguments.contains(":/") { vec![entry.arguments.clone()] } else { entry.arguments.split_whitespace().map(str::to_owned).collect() };
     args.extend(cfg.args.iter().cloned());
     let wd = entry.working_dir.as_deref().map(Path::new);
     let d = hearth_runners::launch::SteamDirect {
@@ -429,6 +445,54 @@ fn direct_spec(db: &Database, config: &Config, appid: u32, install_dir: &Path, c
     let spec = hearth_runners::launch::steam_direct(&d, &proton, Path::new(SHIM))
         .map_err(|e| e.to_string())?;
     Ok(Plan::Process { spec, runner_id: None, steam_appid: Some(appid) })
+}
+
+/// Steam's app info writes store links as `scheme:/path`; Steam opens them
+/// as `scheme://path` (EA app logs: `EASteamLauncher.exe
+/// steam2ea://launchgame/1233570?…`), and EA's parser needs the second
+/// slash.
+pub fn full_link(url: &str) -> String {
+    match url.split_once(":/") {
+        Some((scheme, rest)) if !rest.starts_with('/') => format!("{scheme}://{rest}"),
+        _ => url.to_owned(),
+    }
+}
+
+/// The program a Wine prefix opens `url` with (its scheme's
+/// `shell\open\command` in the prefix registry), as a path on this
+/// machine. Err names the store app that is missing.
+pub fn link_handler(pfx: &Path, url: &str) -> Result<PathBuf, String> {
+    let scheme = url.split(':').next().unwrap_or_default();
+    let store = if scheme == "steam2ea" { "the EA app" } else { scheme };
+    let missing = || format!("Steam hands this game to {store}, which is not installed in its Wine prefix yet ({})", pfx.display());
+    let reg = std::fs::read_to_string(pfx.join("system.reg")).map_err(|_| missing())?;
+    let exe = registry_handler(&reg, scheme).ok_or_else(missing)?;
+    let path = windows_to_prefix(pfx, &exe).ok_or_else(missing)?;
+    path.is_file().then_some(path).ok_or_else(missing)
+}
+
+/// The program (first quoted or first word) of `[Software\\Classes\\<scheme>\\shell\\open\\command]`'s
+/// default value in a Wine `system.reg`.
+pub fn registry_handler(reg: &str, scheme: &str) -> Option<String> {
+    if scheme.is_empty() || !scheme.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '+' || c == '.') {
+        return None;
+    }
+    let head = format!("[Software\\\\Classes\\\\{scheme}\\\\shell\\\\open\\\\command]");
+    let lines = reg.lines().skip_while(|l| !l.to_ascii_lowercase().starts_with(&head.to_ascii_lowercase())).skip(1);
+    let value = lines.take_while(|l| !l.starts_with('[')).find_map(|l| l.strip_prefix("@=\""))?;
+    // Registry string escapes: \\ -> \, \" -> ".
+    let v = value.strip_suffix('"')?.replace("\\\"", "\"").replace("\\\\", "\\");
+    let exe = if let Some(rest) = v.strip_prefix('"') { rest.split('"').next()? } else { v.split(' ').next()? };
+    (!exe.is_empty()).then(|| exe.to_owned())
+}
+
+/// `C:\\Program Files\\…` → `<pfx>/drive_c/Program Files/…` (C: only).
+pub fn windows_to_prefix(pfx: &Path, win: &str) -> Option<PathBuf> {
+    let rest = win.strip_prefix("C:\\").or_else(|| win.strip_prefix("c:\\"))?;
+    if rest.split('\\').any(|c| c == ".." || c.is_empty()) {
+        return None;
+    }
+    Some(rest.split('\\').fold(pfx.join("drive_c"), |p, c| p.join(c)))
 }
 
 /// Where Hearth's steamclient library is: `$HEARTH_STEAMCLIENT_SO`, else
@@ -1140,6 +1204,34 @@ pub fn stop(pgid: i32, prefix: Option<&Path>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A store link opens with the program the prefix registered for its
+    /// scheme (Mirror's Edge Catalyst: steam2ea → EASteamLauncher.exe); C:
+    /// paths map into the prefix; anything odd is refused.
+    #[test]
+    fn store_link_handler_from_registry() {
+        let reg = "[Software\\\\Classes\\\\steam2ea] 1\n@=\"URL:Steam2EA Protocol\"\n\n[Software\\\\Classes\\\\steam2ea\\\\shell\\\\open\\\\command] 1796517480\n#time=1dd\n@=\"\\\"C:\\\\Program Files\\\\Electronic Arts\\\\EA Desktop\\\\13.841\\\\EA Desktop\\\\EASteamLauncher.exe\\\" \\\"%1\\\" \\\"%2\\\"\"\n\n[Software\\\\Classes\\\\svgfile] 1\n@=\"SVG\"\n";
+        assert_eq!(registry_handler(reg, "steam2ea").as_deref(), Some("C:\\Program Files\\Electronic Arts\\EA Desktop\\13.841\\EA Desktop\\EASteamLauncher.exe"));
+        assert_eq!(registry_handler(reg, "uplay"), None);
+        assert_eq!(registry_handler(reg, "svgfile"), None, "no shell\\open\\command");
+        assert_eq!(registry_handler(reg, "steam2ea\\shell"), None, "odd scheme");
+        let pfx = Path::new("/p/pfx");
+        assert_eq!(windows_to_prefix(pfx, "C:\\Program Files\\EA\\x.exe"), Some(PathBuf::from("/p/pfx/drive_c/Program Files/EA/x.exe")));
+        assert_eq!(windows_to_prefix(pfx, "D:\\x.exe"), None);
+        assert_eq!(windows_to_prefix(pfx, "C:\\..\\x.exe"), None);
+        // On disk: found only when the program exists.
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("pfx");
+        std::fs::create_dir_all(p.join("drive_c/Program Files/Electronic Arts/EA Desktop/13.841/EA Desktop")).unwrap();
+        std::fs::write(p.join("system.reg"), reg).unwrap();
+        assert_eq!(full_link("steam2ea:/launchgame/1233570?platform=steam&theme=mec"), "steam2ea://launchgame/1233570?platform=steam&theme=mec");
+        assert_eq!(full_link("steam2ea://launchgame/1"), "steam2ea://launchgame/1");
+        assert_eq!(full_link("uplay:/launch/5"), "uplay://launch/5");
+        let url = "steam2ea:/launchgame/1233570?platform=steam";
+        assert!(link_handler(&p, url).unwrap_err().contains("the EA app, which is not installed"));
+        std::fs::write(p.join("drive_c/Program Files/Electronic Arts/EA Desktop/13.841/EA Desktop/EASteamLauncher.exe"), "").unwrap();
+        assert!(link_handler(&p, url).unwrap().ends_with("EA Desktop/EASteamLauncher.exe"));
+    }
 
     /// The Steam client's own language setting is read only from
     /// HKCU/Software/Valve/Steam; anything odd means english.
