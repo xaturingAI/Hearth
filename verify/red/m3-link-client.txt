@@ -1,0 +1,27 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --lib link::
+# defect: crates/hearth-steamclient/src/link.rs:54 edit: cut-off end accepted
+# exit: 101
+# digest: e090f808b8dcaddb
+FAIL  m3-link-client. a planted defect made the check fail at crates/hearth-steamclient/src/link.rs:54: edit: cut-off end accepted (exit 101)
+running 3 tests
+.. 2/3
+link::tests::request_reads_whole_blocks_only --- FAILED
+
+failures:
+
+---- link::tests::request_reads_whole_blocks_only stdout ----
+
+thread 'link::tests::request_reads_whole_blocks_only' (467397) panicked at crates/hearth-steamclient/src/link.rs:184:9:
+assertion `left == right` failed: end without its newline
+  left: Some("x\nend")
+ right: None
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    link::tests::request_reads_whole_blocks_only
+
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 31 filtered out; finished in 0.04s
+
+error: test failed, to rerun pass `-p hearth-steamclient --lib`

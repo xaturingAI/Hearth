@@ -346,3 +346,132 @@ ts	id	event	commit	hash	note	result
 2026-12-13T01:09:27Z	m2-getter-family	run	060f551	5f94b91508121d35	exit 0, 0.2 s	holds
 2026-12-13T01:09:27Z	m2-session-load	run	060f551	d98a3c292a4cdc18	exit 0, 0.2 s	holds
 2026-12-13T01:09:27Z	m2-abi-cpp	run	060f551	b243791cd179efd8	exit 0, 0.6 s	holds
+2026-12-13T01:50:03Z	m3-schema	add	cd7e3af	d862be0487d87b02	Valve's binary KeyValues stats schema is read exactly (stat ids, kinds, names, achievement bits with localized name/desc/hidden); unusable entries are left out; a cut, unknown-type or too-deep buffer is refused; Valve's answer is read only for this game, and requests name only the own account and this app	unchecked
+2026-12-13T01:50:04Z	m3-callbacks	add	cd7e3af	b2311a5febdf8919	Callbacks come out first-in first-out, each shown until freed with a pointer to exactly its bytes that stays valid while more queue; a call result is announced by SteamAPICallCompleted_t and handed out once, only for its callback id and a big enough buffer; every struct matches Proton's Linux layout	unchecked
+2026-12-13T01:50:04Z	m3-wire	add	cd7e3af	25e9dbda933ed6ba	The stats table and store answers read back exactly from the link's text; any malformed, duplicate or unterminated block is refused whole; gets show the game's current values, sets touch only their own stat kind, achievements are their block bit, changes list only what differs from Valve, and a store makes sent values Valve's and takes back what Valve reverted	unchecked
+2026-12-13T01:50:04Z	m3-link-client	add	cd7e3af	4116dfae6445e48e	A link request returns the whole answer block through end, else nothing (no link, no server, cut-off, oversized, silent); online is true only on Hearth's exact connected answer; link jobs run in order on one worker thread	unchecked
+2026-12-13T01:50:05Z	m3-stats-methods	add	cd7e3af	09a8bced10396ae0	ISteamUserStats answers come only from the link's Valve answer: UserStatsReceived carries Valve's result for this game and account (no link means no connection, a refusal means no table); StoreStats sends exactly the changed stats with Valve's crc and reports Valve's result and only kept new unlocks; RequestUserStats and GetUser* answer only the own account; returned strings outlive a refetch	unchecked
+2026-12-13T01:50:05Z	m3-link-server	add	cd7e3af	49df6712258f6967	Hearth's link answers hello, stats and store with Valve's data for this game and account only (failures carry Valve's result or no connection, never data); Valve's stats become exactly the table the game reads; the socket is 0600, survives a broken peer and is gone when the link is dropped	unchecked
+2026-12-13T01:50:05Z	m3-presence	add	cd7e3af	2844c47a65d077c9	Playing names exactly the launched app and stopping names none; the persona state Hearth sets is only the account's own saved choice from Steam's localconfig (a real persona state for that account), never invented	unchecked
+2026-12-13T01:50:05Z	m3-logged-on	add	cd7e3af	250d9fdf94c6edd2	BLoggedOn is true only with a Valve-confirmed session and the link saying Hearth is connected now; GetPersonaName is Valve's name from the session or an empty string, never null	unchecked
+2026-12-13T01:50:06Z	m3-abi-stats	add	cd7e3af	9b08c187e8b875c0	System check: a real C++ caller through the real library and a live link gets UserStatsReceived/UserStatsStored/UserAchievementStored/SteamAPICallCompleted in Proton's struct layouts, stats and achievements by virtual calls (float argument in XMM0), a store of exactly its changes, BLoggedOn true only with the link, and its persona name	unchecked
+2026-12-13T01:51:10Z	m3-schema	run	cd7e3af	d862be0487d87b02	exit 0, 5.6 s	holds
+2026-12-13T01:55:57Z	m3-schema	mutate	cd7e3af	d862be0487d87b02	killed 9, survived 2, invalid 0. 11 planted. Report in verify/mutation/m3-schema.txt	killed 9 of 11
+2026-12-13T01:55:57Z	m3-callbacks	run	cd7e3af	b2311a5febdf8919	exit 0, 0.3 s	holds
+2026-12-13T01:56:38Z	m3-callbacks	mutate	cd7e3af	b2311a5febdf8919	killed 10, survived 0, invalid 0. 10 planted. Report in verify/mutation/m3-callbacks.txt	killed 10 of 10
+2026-12-13T01:56:38Z	m3-wire	run	cd7e3af	25e9dbda933ed6ba	exit 0, 0.3 s	holds
+2026-12-13T01:57:27Z	m3-wire	mutate	cd7e3af	25e9dbda933ed6ba	killed 12, survived 0, invalid 0. 12 planted. Report in verify/mutation/m3-wire.txt	killed 12 of 12
+2026-12-13T01:57:27Z	m3-link-client	run	cd7e3af	4116dfae6445e48e	exit 0, 0.3 s	holds
+2026-12-13T01:57:57Z	m3-link-client	mutate	cd7e3af	4116dfae6445e48e	killed 4, survived 1, invalid 0. 5 planted. Report in verify/mutation/m3-link-client.txt	killed 4 of 5
+2026-12-13T01:57:57Z	m3-stats-methods	run	cd7e3af	09a8bced10396ae0	exit 0, 0.4 s	holds
+2026-12-13T01:58:50Z	m3-stats-methods	mutate	cd7e3af	09a8bced10396ae0	killed 12, survived 1, invalid 0. 13 planted. Report in verify/mutation/m3-stats-methods.txt	killed 12 of 13
+2026-12-13T01:58:50Z	m3-link-server	run	cd7e3af	49df6712258f6967	exit 0, 10.7 s	holds
+2026-12-13T02:06:41Z	m3-link-server	mutate	cd7e3af	49df6712258f6967	killed 9, survived 0, invalid 0. 9 planted. Report in verify/mutation/m3-link-server.txt	killed 9 of 9
+2026-12-13T02:06:41Z	m3-presence	run	cd7e3af	2844c47a65d077c9	exit 0, 0.5 s	holds
+2026-12-13T02:10:18Z	m3-presence	mutate	cd7e3af	2844c47a65d077c9	killed 4, survived 0, invalid 0. 4 planted. Report in verify/mutation/m3-presence.txt	killed 4 of 4
+2026-12-13T02:10:18Z	m3-logged-on	run	cd7e3af	250d9fdf94c6edd2	exit 0, 0.3 s	holds
+2026-12-13T02:10:39Z	m3-logged-on	mutate	cd7e3af	250d9fdf94c6edd2	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/m3-logged-on.txt	killed 3 of 3
+2026-12-13T02:10:39Z	m3-abi-stats	run	cd7e3af	9b08c187e8b875c0	exit 0, 0.9 s	holds
+2026-12-13T02:11:53Z	m3-abi-stats	mutate	cd7e3af	9b08c187e8b875c0	killed 5, survived 1, invalid 0. 6 planted. Report in verify/mutation/m3-abi-stats.txt	killed 5 of 6
+2026-12-13T02:33:51Z	m3-schema	run	cd7e3af	13a092efc9dcd770	exit 0, 8.2 s	holds
+2026-12-13T02:38:04Z	m3-schema	mutate	cd7e3af	13a092efc9dcd770	killed 11, survived 0, invalid 0. 11 planted. Report in verify/mutation/m3-schema.txt	killed 11 of 11
+2026-12-13T02:38:05Z	m3-callbacks	run	cd7e3af	b2311a5febdf8919	exit 0, 0.2 s	holds
+2026-12-13T02:38:46Z	m3-callbacks	mutate	cd7e3af	b2311a5febdf8919	killed 10, survived 0, invalid 0. 10 planted. Report in verify/mutation/m3-callbacks.txt	killed 10 of 10
+2026-12-13T02:38:46Z	m3-wire	run	cd7e3af	5f6de1f636cdff90	exit 0, 0.2 s	holds
+2026-12-13T02:39:35Z	m3-wire	mutate	cd7e3af	5f6de1f636cdff90	killed 12, survived 0, invalid 0. 12 planted. Report in verify/mutation/m3-wire.txt	killed 12 of 12
+2026-12-13T02:39:35Z	m3-link-client	run	cd7e3af	c2d3a21cf398e7aa	exit 0, 0.3 s	holds
+2026-12-13T02:40:19Z	m3-link-client	mutate	cd7e3af	c2d3a21cf398e7aa	killed 6, survived 1, invalid 0. 7 planted. Report in verify/mutation/m3-link-client.txt	killed 6 of 7
+2026-12-13T02:40:20Z	m3-stats-methods	run	cd7e3af	c7a11976d8fe1f4b	exit 0, 0.6 s	holds
+2026-12-13T02:41:20Z	m3-stats-methods	mutate	cd7e3af	c7a11976d8fe1f4b	killed 15, survived 0, invalid 0. 15 planted. Report in verify/mutation/m3-stats-methods.txt	killed 15 of 15
+2026-12-13T02:41:20Z	m3-link-server	run	cd7e3af	b6fa722a5c53dceb	exit 0, 0.6 s	holds
+2026-12-13T02:49:18Z	m3-link-server	mutate	cd7e3af	b6fa722a5c53dceb	killed 9, survived 0, invalid 0. 9 planted. Report in verify/mutation/m3-link-server.txt	killed 9 of 9
+2026-12-13T02:49:18Z	m3-presence	run	cd7e3af	7214116efca58e8f	exit 0, 0.5 s	holds
+2026-12-13T02:53:10Z	m3-presence	mutate	cd7e3af	7214116efca58e8f	killed 4, survived 0, invalid 0. 4 planted. Report in verify/mutation/m3-presence.txt	killed 4 of 4
+2026-12-13T02:53:10Z	m3-logged-on	run	cd7e3af	250d9fdf94c6edd2	exit 0, 0.3 s	holds
+2026-12-13T02:53:32Z	m3-logged-on	mutate	cd7e3af	250d9fdf94c6edd2	killed 3, survived 0, invalid 0. 3 planted. Report in verify/mutation/m3-logged-on.txt	killed 3 of 3
+2026-12-13T02:53:32Z	m3-abi-stats	run	cd7e3af	2cd051b4f95383c6	exit 0, 0.9 s	holds
+2026-12-13T02:54:46Z	m3-abi-stats	mutate	cd7e3af	2cd051b4f95383c6	killed 6, survived 0, invalid 0. 6 planted. Report in verify/mutation/m3-abi-stats.txt	killed 6 of 6
+2026-12-13T02:56:57Z	m3-link-client	mutate	cd7e3af	cd1636a8158eba5d	killed 7, survived 0, invalid 0. 7 planted. Report in verify/mutation/m3-link-client.txt	killed 7 of 7
+2026-12-13T02:57:03Z	sc-answers-nothing	run	cd7e3af	ee004e75a1f5aa7f	exit 0, 3.8 s	holds
+2026-12-13T02:57:07Z	sc-never-unwinds	run	cd7e3af	ee004e75a1f5aa7f	exit 0, 0.3 s	holds
+2026-12-13T02:57:07Z	sc-log-roundtrip	run	cd7e3af	ee004e75a1f5aa7f	exit 0, 0.3 s	holds
+2026-12-13T02:57:08Z	sc-interface-summary	run	cd7e3af	ee004e75a1f5aa7f	exit 0, 0.3 s	holds
+2026-12-13T02:57:08Z	sh-points-at-hearth	run	cd7e3af	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T02:57:08Z	sh-real-untouched	run	cd7e3af	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T02:57:08Z	sh-refuses-missing-lib	run	cd7e3af	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T02:57:09Z	sh-stays-current	run	cd7e3af	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T02:57:09Z	sc-lines-whole	run	cd7e3af	ee004e75a1f5aa7f	exit 0, 0.2 s	holds
+2026-12-13T02:57:09Z	sh-skips-replaced	run	cd7e3af	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T02:57:09Z	sh-concurrent	run	cd7e3af	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T02:57:10Z	m2-tables-match	run	cd7e3af	dfa766035d98d651	exit 0, 0.2 s	holds
+2026-12-13T02:57:10Z	m2-stub-identity	run	cd7e3af	3690d5162db9bb9f	exit 0, 0.6 s	holds
+2026-12-13T02:57:10Z	m2-vtable-swap	run	cd7e3af	250d9fdf94c6edd2	exit 0, 0.2 s	holds
+2026-12-13T02:57:11Z	m2-objects	run	cd7e3af	a3b671d76ab29174	exit 0, 0.2 s	holds
+2026-12-13T02:57:11Z	m2-ownership	run	cd7e3af	bfab11bcca7a6c9e	exit 0, 0.2 s	holds
+2026-12-13T02:57:11Z	m2-session-strict	run	cd7e3af	11f6658da388b867	exit 0, 0.2 s	holds
+2026-12-13T02:57:11Z	m2-hearth-session	run	cd7e3af	eb98602fd0ff9902	exit 0, 13 s	holds
+2026-12-13T02:57:24Z	m2-runtime-dir	run	cd7e3af	eb98602fd0ff9902	exit 0, 0.6 s	holds
+2026-12-13T02:57:25Z	m2-getter-family	run	cd7e3af	250d9fdf94c6edd2	exit 0, 0.3 s	holds
+2026-12-13T02:57:25Z	m2-session-load	run	cd7e3af	11f6658da388b867	exit 0, 0.2 s	holds
+2026-12-13T02:57:26Z	m2-abi-cpp	run	cd7e3af	deb63fbdfad9b8d3	exit 0, 6.7 s	holds
+2026-12-13T02:57:32Z	m3-schema	run	cd7e3af	13a092efc9dcd770	exit 0, 0.4 s	holds
+2026-12-13T02:57:33Z	m3-callbacks	run	cd7e3af	b2311a5febdf8919	exit 0, 0.2 s	holds
+2026-12-13T02:57:33Z	m3-wire	run	cd7e3af	5f6de1f636cdff90	exit 0, 0.2 s	holds
+2026-12-13T02:57:33Z	m3-link-client	run	cd7e3af	cd1636a8158eba5d	exit 0, 0.3 s	holds
+2026-12-13T02:57:33Z	m3-stats-methods	run	cd7e3af	c7a11976d8fe1f4b	exit 0, 0.3 s	holds
+2026-12-13T02:57:34Z	m3-link-server	run	cd7e3af	b6fa722a5c53dceb	exit 0, 0.7 s	holds
+2026-12-13T02:57:34Z	m3-presence	run	cd7e3af	7214116efca58e8f	exit 0, 0.4 s	holds
+2026-12-13T02:57:35Z	m3-logged-on	run	cd7e3af	250d9fdf94c6edd2	exit 0, 0.2 s	holds
+2026-12-13T02:57:35Z	m3-abi-stats	run	cd7e3af	1aa4f3b636aec021	exit 0, 0.8 s	holds
+2026-12-13T02:57:48Z	sc-answers-nothing	sync	cd7e3af	ee004e75a1f5aa7f	lib.rs change: callback exports now deliver queued callbacks and call results (guarded, failed set first), new modules declared, test helper resets new state; logging, CreateInterface and guards unchanged, so the property still holds	holds
+2026-12-13T02:57:48Z	sc-never-unwinds	sync	cd7e3af	ee004e75a1f5aa7f	lib.rs change: callback exports now deliver queued callbacks and call results (guarded, failed set first), new modules declared, test helper resets new state; logging, CreateInterface and guards unchanged, so the property still holds	holds
+2026-12-13T02:57:48Z	sc-log-roundtrip	sync	cd7e3af	ee004e75a1f5aa7f	lib.rs change: callback exports now deliver queued callbacks and call results (guarded, failed set first), new modules declared, test helper resets new state; logging, CreateInterface and guards unchanged, so the property still holds	holds
+2026-12-13T02:57:49Z	sc-interface-summary	sync	cd7e3af	ee004e75a1f5aa7f	lib.rs change: callback exports now deliver queued callbacks and call results (guarded, failed set first), new modules declared, test helper resets new state; logging, CreateInterface and guards unchanged, so the property still holds	holds
+2026-12-13T02:57:49Z	sc-lines-whole	sync	cd7e3af	ee004e75a1f5aa7f	lib.rs change: callback exports now deliver queued callbacks and call results (guarded, failed set first), new modules declared, test helper resets new state; logging, CreateInterface and guards unchanged, so the property still holds	holds
+2026-12-13T02:57:49Z	m2-vtable-swap	sync	cd7e3af	250d9fdf94c6edd2	interfaces.rs change: BLoggedOn needs session online + link, GetPersonaName added, stats methods consulted only after the existing exact-signature table, 013 auto fetch in get_checked after the family check; vtable building, object identity, getter family and ownership answers unchanged	holds
+2026-12-13T02:57:49Z	m2-objects	sync	cd7e3af	a3b671d76ab29174	interfaces.rs change: BLoggedOn needs session online + link, GetPersonaName added, stats methods consulted only after the existing exact-signature table, 013 auto fetch in get_checked after the family check; vtable building, object identity, getter family and ownership answers unchanged	holds
+2026-12-13T02:57:50Z	m2-ownership	sync	cd7e3af	bfab11bcca7a6c9e	interfaces.rs change: BLoggedOn needs session online + link, GetPersonaName added, stats methods consulted only after the existing exact-signature table, 013 auto fetch in get_checked after the family check; vtable building, object identity, getter family and ownership answers unchanged	holds
+2026-12-13T02:57:50Z	m2-getter-family	sync	cd7e3af	250d9fdf94c6edd2	interfaces.rs change: BLoggedOn needs session online + link, GetPersonaName added, stats methods consulted only after the existing exact-signature table, 013 auto fetch in get_checked after the family check; vtable building, object identity, getter family and ownership answers unchanged	holds
+2026-12-13T02:57:50Z	m2-session-strict	sync	cd7e3af	11f6658da388b867	session.rs gained optional persona_name (strict, NUL refused, duplicate refused); launch.rs keeps the ownership check before any session file and adds the link/presence after it; load() rule unchanged	holds
+2026-12-13T02:57:50Z	m2-hearth-session	sync	cd7e3af	eb98602fd0ff9902	session.rs gained optional persona_name (strict, NUL refused, duplicate refused); launch.rs keeps the ownership check before any session file and adds the link/presence after it; load() rule unchanged	holds
+2026-12-13T02:57:51Z	m2-runtime-dir	sync	cd7e3af	eb98602fd0ff9902	session.rs gained optional persona_name (strict, NUL refused, duplicate refused); launch.rs keeps the ownership check before any session file and adds the link/presence after it; load() rule unchanged	holds
+2026-12-13T02:57:51Z	m2-session-load	sync	cd7e3af	11f6658da388b867	session.rs gained optional persona_name (strict, NUL refused, duplicate refused); launch.rs keeps the ownership check before any session file and adds the link/presence after it; load() rule unchanged	holds
+2026-12-13T02:57:51Z	m2-abi-cpp	sync	cd7e3af	deb63fbdfad9b8d3	abi test now also runs a link mode; the no-link run still checks every return kind and destructor slot as before	holds
+2026-12-13T02:57:51Z	m3-schema	sync	cd7e3af	13a092efc9dcd770	added KV test cases (negative int32, alternate end byte, uint64/int64); code unchanged	holds
+2026-12-13T02:57:52Z	m3-wire	sync	cd7e3af	5f6de1f636cdff90	userstats.rs gained carry_unlock_times for refetches; wire format and table semantics unchanged	holds
+2026-12-13T02:57:52Z	m3-link-client	sync	cd7e3af	cd1636a8158eba5d	online() now refreshes stale answers on a background thread without holding the lock; property (exact answer, whole blocks, ordered worker) still describes it, tests extended	holds
+2026-12-13T02:57:52Z	m3-stats-methods	sync	cd7e3af	c7a11976d8fe1f4b	store snapshot moved into the worker and refetch keeps unsaved changes, per the judge; property still holds, new tests quick_second_store_uses_new_crc and refetch_keeps_unsaved_changes	holds
+2026-12-13T02:57:52Z	m3-link-server	sync	cd7e3af	b6fa722a5c53dceb	Live now reports a periodic Valve probe instead of constant true; answer() semantics unchanged	holds
+2026-12-13T02:57:53Z	m3-presence	sync	cd7e3af	7214116efca58e8f	persona answers now filtered to this account's entry; set_playing and saved_persona_state unchanged	holds
+2026-12-13T02:57:53Z	m3-abi-stats	sync	cd7e3af	1aa4f3b636aec021	covered files changed by the judge fixes (worker snapshot, online refresh); the C++ system check still drives the same path	holds
+2026-12-13T02:57:53Z	sc-answers-nothing	run	cd7e3af	ee004e75a1f5aa7f	exit 0, 0.3 s	holds
+2026-12-13T02:57:54Z	sc-never-unwinds	run	cd7e3af	ee004e75a1f5aa7f	exit 0, 0.3 s	holds
+2026-12-13T02:57:54Z	sc-log-roundtrip	run	cd7e3af	ee004e75a1f5aa7f	exit 0, 0.2 s	holds
+2026-12-13T02:57:54Z	sc-interface-summary	run	cd7e3af	ee004e75a1f5aa7f	exit 0, 0.2 s	holds
+2026-12-13T02:57:54Z	sh-points-at-hearth	run	cd7e3af	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T02:57:55Z	sh-real-untouched	run	cd7e3af	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T02:57:55Z	sh-refuses-missing-lib	run	cd7e3af	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T02:57:55Z	sh-stays-current	run	cd7e3af	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T02:57:55Z	sc-lines-whole	run	cd7e3af	ee004e75a1f5aa7f	exit 0, 0.3 s	holds
+2026-12-13T02:57:55Z	sh-skips-replaced	run	cd7e3af	acdcf8e064d52149	exit 0, 0.2 s	holds
+2026-12-13T02:57:56Z	sh-concurrent	run	cd7e3af	acdcf8e064d52149	exit 0, 0.3 s	holds
+2026-12-13T02:57:56Z	m2-tables-match	run	cd7e3af	dfa766035d98d651	exit 0, 0.2 s	holds
+2026-12-13T02:57:56Z	m2-stub-identity	run	cd7e3af	3690d5162db9bb9f	exit 0, 0.6 s	holds
+2026-12-13T02:57:57Z	m2-vtable-swap	run	cd7e3af	250d9fdf94c6edd2	exit 0, 0.2 s	holds
+2026-12-13T02:57:57Z	m2-objects	run	cd7e3af	a3b671d76ab29174	exit 0, 0.2 s	holds
+2026-12-13T02:57:57Z	m2-ownership	run	cd7e3af	bfab11bcca7a6c9e	exit 0, 0.2 s	holds
+2026-12-13T02:57:58Z	m2-session-strict	run	cd7e3af	11f6658da388b867	exit 0, 0.2 s	holds
+2026-12-13T02:57:58Z	m2-hearth-session	run	cd7e3af	eb98602fd0ff9902	exit 0, 0.7 s	holds
+2026-12-13T02:57:59Z	m2-runtime-dir	run	cd7e3af	eb98602fd0ff9902	exit 0, 0.6 s	holds
+2026-12-13T02:57:59Z	m2-getter-family	run	cd7e3af	250d9fdf94c6edd2	exit 0, 0.2 s	holds
+2026-12-13T02:57:59Z	m2-session-load	run	cd7e3af	11f6658da388b867	exit 0, 0.2 s	holds
+2026-12-13T02:58:00Z	m2-abi-cpp	run	cd7e3af	deb63fbdfad9b8d3	exit 0, 0.8 s	holds
+2026-12-13T02:58:00Z	m3-schema	run	cd7e3af	13a092efc9dcd770	exit 0, 0.4 s	holds
+2026-12-13T02:58:01Z	m3-callbacks	run	cd7e3af	b2311a5febdf8919	exit 0, 0.2 s	holds
+2026-12-13T02:58:01Z	m3-wire	run	cd7e3af	5f6de1f636cdff90	exit 0, 0.2 s	holds
+2026-12-13T02:58:01Z	m3-link-client	run	cd7e3af	cd1636a8158eba5d	exit 0, 0.3 s	holds
+2026-12-13T02:58:02Z	m3-stats-methods	run	cd7e3af	c7a11976d8fe1f4b	exit 0, 0.3 s	holds
+2026-12-13T02:58:02Z	m3-link-server	run	cd7e3af	b6fa722a5c53dceb	exit 0, 0.6 s	holds
+2026-12-13T02:58:02Z	m3-presence	run	cd7e3af	7214116efca58e8f	exit 0, 0.4 s	holds
+2026-12-13T02:58:03Z	m3-logged-on	run	cd7e3af	250d9fdf94c6edd2	exit 0, 0.2 s	holds
+2026-12-13T02:58:03Z	m3-abi-stats	run	cd7e3af	1aa4f3b636aec021	exit 0, 0.8 s	holds

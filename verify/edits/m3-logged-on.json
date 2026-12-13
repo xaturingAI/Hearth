@@ -1,0 +1,20 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "    crate::guard(0, || i8::from(session_static().is_some_and(|s| s.online) && crate::link::online()))",
+  "replace": "    crate::guard(0, || i8::from(crate::link::online()))",
+  "why": "unconfirmed session logged on"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "    crate::guard(0, || i8::from(session_static().is_some_and(|s| s.online) && crate::link::online()))",
+  "replace": "    crate::guard(0, || i8::from(session_static().is_some_and(|s| s.online)))",
+  "why": "no link logged on"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/interfaces.rs",
+  "find": "        session_str(|s| s.persona_name.as_ref().map_or(c\"\".as_ptr(), |n| n.as_ptr()))",
+  "replace": "        session_str(|s| s.persona_name.as_ref().map_or(std::ptr::null(), |n| n.as_ptr()))",
+  "why": "null name"
+ }
+]

@@ -1,0 +1,68 @@
+[
+ {
+  "file": "crates/providers/hearth-steam/src/stats.rs",
+  "find": "        2 | 4 | 6 => Kv::Int(i32::from_le_bytes(take::<4>(buf, pos)?) as i64),",
+  "replace": "        2 | 4 | 6 => Kv::Int(i64::from(u32::from_le_bytes(take::<4>(buf, pos)?))),",
+  "why": "int32 read unsigned"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/stats.rs",
+  "find": "            if depth >= MAX_DEPTH {",
+  "replace": "            if depth >= MAX_DEPTH * 100 {",
+  "why": "no depth limit"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/stats.rs",
+  "find": "                if t == 8 || t == 11 {",
+  "replace": "                if t == 8 {",
+  "why": "alternate end byte unknown"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/stats.rs",
+  "find": "                1 => Some(StatKind::Int),\n                2 => Some(StatKind::Float),",
+  "replace": "                1 => Some(StatKind::Float),\n                2 => Some(StatKind::Int),",
+  "why": "int and float swapped"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/stats.rs",
+  "find": "let Some(bit) = bit.and_then(|n| u8::try_from(n).ok()).filter(|n| *n < 32) else { continue };",
+  "replace": "let Some(bit) = bit.and_then(|n| u8::try_from(n).ok()) else { continue };",
+  "why": "bit 32+ accepted"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/stats.rs",
+  "find": "                if bits.iter().any(|a| a.bit == bit || a.name == aname) {",
+  "replace": "                if bits.iter().any(|a| a.bit == bit) {",
+  "why": "duplicate achievement name kept"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/stats.rs",
+  "find": "                .get(language)\n                .or_else(|| self.get(\"english\"))",
+  "replace": "                .get(\"english\")\n                .or_else(|| self.get(language))",
+  "why": "language ignored"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/stats.rs",
+  "find": "    if resp.game_id() != game_id(appid) {\n        return None;\n    }",
+  "replace": "",
+  "why": "another game answer accepted"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/stats.rs",
+  "find": "    req.set_steam_id_for_user(steam_id);",
+  "replace": "    req.set_steam_id_for_user(steam_id + 1);",
+  "why": "stats of another account requested"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/stats.rs",
+  "find": "    req.set_settee_steam_id(steam_id);",
+  "replace": "    req.set_settee_steam_id(0);",
+  "why": "store target not own account"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/stats.rs",
+  "find": "            if *t != 0 {",
+  "replace": "            if *t == 0 {",
+  "why": "unlock times inverted"
+ }
+]

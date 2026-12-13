@@ -1,0 +1,92 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/stats_methods.rs",
+  "find": "    let Some(ans) = link::request(\"stats\\n\", VALVE_TIMEOUT) else { return RESULT_NO_CONNECTION };",
+  "replace": "    let Some(ans) = link::request(\"stats\\n\", VALVE_TIMEOUT) else { return RESULT_OK };",
+  "why": "no link reported ok"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stats_methods.rs",
+  "find": "    if eresult != 1 {\n        return eresult as u32;\n    }",
+  "replace": "",
+  "why": "refused table installed"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stats_methods.rs",
+  "find": "    let Some(ans) = link::request(\"stats\\n\", VALVE_TIMEOUT) else { return RESULT_NO_CONNECTION };\n    let Some((eresult, mut table)) = Table::decode(&ans) else { return RESULT_FAIL };",
+  "replace": "    let Some(ans) = link::request(\"stats\\n\", VALVE_TIMEOUT) else { return RESULT_NO_CONNECTION };\n    let Some((eresult, mut table)) = Table::decode(&ans) else { return RESULT_OK };",
+  "why": "broken answer ok"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stats_methods.rs",
+  "find": "callbacks::post(callbacks::USER_STATS_RECEIVED, callbacks::user_stats_received(game_id(appid), r, steam_id));",
+  "replace": "callbacks::post(callbacks::USER_STATS_RECEIVED, callbacks::user_stats_received(game_id(appid) + 1, r, steam_id));",
+  "why": "wrong game id"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stats_methods.rs",
+  "find": "    let Some((appid, _)) = session() else { return false };\n    if with_table",
+  "replace": "    let appid = session().map_or(0, |s| s.0);\n    if with_table",
+  "why": "store without session"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stats_methods.rs",
+  "find": "                    if e == 1 {\n                        with_table(|t| {\n                            t.stored(&changes, new_crc, &reverted);",
+  "replace": "                    if e == 1 {\n                        with_table(|t| {\n                            t.stored(&changes, crc, &reverted);",
+  "why": "old crc kept after a store"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stats_methods.rs",
+  "find": "        for (id, v) in old.changes() {\n            if let Some(s) = table.stats.iter_mut().find(|s| s.id == id) {\n                s.value = v;\n            }\n        }",
+  "replace": "",
+  "why": "refetch drops unsaved changes"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stats_methods.rs",
+  "find": "        let result = if changes.is_empty() {\n            RESULT_OK",
+  "replace": "        let result = if false {\n            RESULT_OK",
+  "why": "Valve asked for nothing"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stats_methods.rs",
+  "find": "                    if e == 1 {\n                        with_table(|t| {",
+  "replace": "                    if true {\n                        with_table(|t| {",
+  "why": "refused store marked stored"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stats_methods.rs",
+  "find": "        if result == RESULT_OK {\n            for u in unlocks {",
+  "replace": "        {\n            for u in unlocks {",
+  "why": "unlocks reported after refusal"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stats_methods.rs",
+  "find": "                if with_table(|t| t.achievement(&u)).is_some_and(|(on, _)| on) {",
+  "replace": "                if true {",
+  "why": "reverted unlock reported"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stats_methods.rs",
+  "find": "        let mine = own(user);",
+  "replace": "        let mine = true;",
+  "why": "other users answered"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stats_methods.rs",
+  "find": "    if own(user) { unsafe { get_stat_i(this, n, out) } } else { 0 }",
+  "replace": "    unsafe { get_stat_i(this, n, out) }",
+  "why": "other user stat read"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stats_methods.rs",
+  "find": "    if let Some(old) = t.current.replace(table) {\n        t.old.push(old);\n    }",
+  "replace": "    t.current = Some(table);",
+  "why": "old strings freed"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/stats_methods.rs",
+  "find": "        None => 0,\n    })\n}\n\n/// `ESteamAPICallFailure`",
+  "replace": "        None => 1,\n    })\n}\n\n/// `ESteamAPICallFailure`",
+  "why": "unknown call completed"
+ }
+]

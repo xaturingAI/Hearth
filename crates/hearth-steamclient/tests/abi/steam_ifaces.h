@@ -357,3 +357,97 @@ struct u_ISteamNetworkingUtils_SteamNetworkingUtils004
     virtual int8_t SteamNetworkingIdentity_ParseString( SteamNetworkingIdentity_144 *, const char * ) = 0;
     virtual ~u_ISteamNetworkingUtils_SteamNetworkingUtils004(  ) = 0;
 };
+struct u_LeaderboardEntry_t_123;
+#pragma pack( push, 8 )
+struct UserStatsReceived_t_102x
+{
+    uint64_t m_nGameID;
+    uint32_t m_eResult;
+    CSteamID m_steamIDUser;
+    uint8_t __pad_20[4];
+};
+#pragma pack( pop )
+
+// Callback structs (Linux x86-64 layouts, steamclient_structs_generated.h).
+#pragma pack( push, 8 )
+struct u64_CallbackMsg_t { int32_t m_hSteamUser; int32_t m_iCallback; uint8_t *m_pubParam; int32_t m_cubParam; uint8_t __pad_20[4]; };
+#pragma pack( pop )
+#pragma pack( push, 8 )
+struct UserStatsStored_t
+{
+    uint64_t m_nGameID;
+    uint32_t m_eResult;
+    uint8_t __pad_12[4];
+};
+#pragma pack( pop )
+#pragma pack( push, 8 )
+struct UserAchievementStored_t
+{
+    uint64_t m_nGameID;
+    int8_t m_bGroupAchievement;
+    char (m_rgchAchievementName)[128];
+    uint8_t __pad_137[3];
+    uint32_t m_nCurProgress;
+    uint32_t m_nMaxProgress;
+    uint8_t __pad_148[4];
+};
+#pragma pack( pop )
+#pragma pack( push, 8 )
+struct SteamAPICallCompleted_t_137
+{
+    uint64_t m_hAsyncCall;
+    int32_t m_iCallback;
+    uint32_t m_cubParam;
+};
+#pragma pack( pop )
+
+struct u_ISteamUserStats_STEAMUSERSTATS_INTERFACE_VERSION012
+{
+    virtual int8_t RequestCurrentStats(  ) = 0;
+    virtual int8_t GetStat( const char *, int32_t * ) = 0;
+    virtual int8_t GetStat( const char *, float * ) = 0;
+    virtual int8_t SetStat( const char *, int32_t ) = 0;
+    virtual int8_t SetStat( const char *, float ) = 0;
+    virtual int8_t UpdateAvgRateStat( const char *, float, double ) = 0;
+    virtual int8_t GetAchievement( const char *, int8_t * ) = 0;
+    virtual int8_t SetAchievement( const char * ) = 0;
+    virtual int8_t ClearAchievement( const char * ) = 0;
+    virtual int8_t GetAchievementAndUnlockTime( const char *, int8_t *, uint32_t * ) = 0;
+    virtual int8_t StoreStats(  ) = 0;
+    virtual int32_t GetAchievementIcon( const char * ) = 0;
+    virtual const char * GetAchievementDisplayAttribute( const char *, const char * ) = 0;
+    virtual int8_t IndicateAchievementProgress( const char *, uint32_t, uint32_t ) = 0;
+    virtual uint32_t GetNumAchievements(  ) = 0;
+    virtual const char * GetAchievementName( uint32_t ) = 0;
+    virtual uint64_t RequestUserStats( CSteamID ) = 0;
+    virtual int8_t GetUserStat( CSteamID, const char *, int32_t * ) = 0;
+    virtual int8_t GetUserStat( CSteamID, const char *, float * ) = 0;
+    virtual int8_t GetUserAchievement( CSteamID, const char *, int8_t * ) = 0;
+    virtual int8_t GetUserAchievementAndUnlockTime( CSteamID, const char *, int8_t *, uint32_t * ) = 0;
+    virtual int8_t ResetAllStats( int8_t ) = 0;
+    virtual uint64_t FindOrCreateLeaderboard( const char *, uint32_t, uint32_t ) = 0;
+    virtual uint64_t FindLeaderboard( const char * ) = 0;
+    virtual const char * GetLeaderboardName( uint64_t ) = 0;
+    virtual int32_t GetLeaderboardEntryCount( uint64_t ) = 0;
+    virtual uint32_t GetLeaderboardSortMethod( uint64_t ) = 0;
+    virtual uint32_t GetLeaderboardDisplayType( uint64_t ) = 0;
+    virtual uint64_t DownloadLeaderboardEntries( uint64_t, uint32_t, int32_t, int32_t ) = 0;
+    virtual uint64_t DownloadLeaderboardEntriesForUsers( uint64_t, CSteamID *, int32_t ) = 0;
+    virtual int8_t GetDownloadedLeaderboardEntry( uint64_t, int32_t, u_LeaderboardEntry_t_123 *, int32_t *, int32_t ) = 0;
+    virtual uint64_t UploadLeaderboardScore( uint64_t, uint32_t, int32_t, const int32_t *, int32_t ) = 0;
+    virtual uint64_t AttachLeaderboardUGC( uint64_t, uint64_t ) = 0;
+    virtual uint64_t GetNumberOfCurrentPlayers(  ) = 0;
+    virtual uint64_t RequestGlobalAchievementPercentages(  ) = 0;
+    virtual int32_t GetMostAchievedAchievementInfo( char *, uint32_t, float *, int8_t * ) = 0;
+    virtual int32_t GetNextMostAchievedAchievementInfo( int32_t, char *, uint32_t, float *, int8_t * ) = 0;
+    virtual int8_t GetAchievementAchievedPercent( const char *, float * ) = 0;
+    virtual uint64_t RequestGlobalStats( int32_t ) = 0;
+    virtual int8_t GetGlobalStat( const char *, int64_t * ) = 0;
+    virtual int8_t GetGlobalStat( const char *, double * ) = 0;
+    virtual int32_t GetGlobalStatHistory( const char *, int64_t *, uint32_t ) = 0;
+    virtual int32_t GetGlobalStatHistory( const char *, double *, uint32_t ) = 0;
+    virtual int8_t GetAchievementProgressLimits( const char *, int32_t *, int32_t * ) = 0;
+    virtual int8_t GetAchievementProgressLimits( const char *, float *, float * ) = 0;
+};
+// Only the first slot (GetPersonaName, slot 0 in every ISteamFriends).
+struct u_ISteamFriends_first { virtual const char * GetPersonaName(  ) = 0; };

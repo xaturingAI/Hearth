@@ -1,0 +1,27 @@
+$ cargo test -q -p hearth-steamclient --lib userstats::
+mutate m3-wire
+files crates/hearth-steamclient/src/userstats.rs
+planted 12 edits from the list you wrote.
+killed    12. The check failed on a planted defect.
+survived  0. The check passed with the defect in place.
+invalid   0. The edit left code that does not parse, so it was not run.
+score     12 of 12 caught of the defects that ran, 100%.
+
+What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
+A count is about the defects planted and says nothing about the ones that were not.
+Edits are single and come from a fixed list, so a defect that needs two is not measured.
+The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
+
+every defect
+  killed    crates/hearth-steamclient/src/userstats.rs:29  edit: tab not escaped. exit 101
+  killed    crates/hearth-steamclient/src/userstats.rs:57  edit: any \x escape accepted. exit 101
+  killed    crates/hearth-steamclient/src/userstats.rs:181  edit: duplicate stat name accepted. exit 101
+  killed    crates/hearth-steamclient/src/userstats.rs:189  edit: bit 32+ accepted. exit 101
+  killed    crates/hearth-steamclient/src/userstats.rs:191  edit: achievement on a non-block stat. exit 101
+  killed    crates/hearth-steamclient/src/userstats.rs:204  edit: unterminated block accepted. exit 101
+  killed    crates/hearth-steamclient/src/userstats.rs:216  edit: get shows Valve value not current. exit 101
+  killed    crates/hearth-steamclient/src/userstats.rs:234  edit: avgrate settable. exit 101
+  killed    crates/hearth-steamclient/src/userstats.rs:257  edit: relock time overwritten. exit 101
+  killed    crates/hearth-steamclient/src/userstats.rs:275  edit: unchanged stats sent. exit 101
+  killed    crates/hearth-steamclient/src/userstats.rs:297  edit: revert ignored. exit 101
+  killed    crates/hearth-steamclient/src/userstats.rs:335  edit: hidden never shown. exit 101

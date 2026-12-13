@@ -1,0 +1,56 @@
+[
+ {
+  "file": "apps/hearth/src/steamlink.rs",
+  "find": "        return format!(\"hello\\t{}\\nend\\n\", u8::from(valve.online()));",
+  "replace": "        return \"hello\\t1\\nend\\n\".to_owned();",
+  "why": "online claimed"
+ },
+ {
+  "file": "apps/hearth/src/steamlink.rs",
+  "find": "            Some(u) => Table::default().encode(u.eresult),",
+  "replace": "            Some(u) => table_from(&u).encode(1),",
+  "why": "refusal shown as data"
+ },
+ {
+  "file": "apps/hearth/src/steamlink.rs",
+  "find": "            None => Table::default().encode(3),",
+  "replace": "            None => Table::default().encode(1),",
+  "why": "no Valve shown ok"
+ },
+ {
+  "file": "apps/hearth/src/steamlink.rs",
+  "find": "            None => userstats::encode_stored(3, crc, &[]),",
+  "replace": "            None => userstats::encode_stored(1, crc, &[]),",
+  "why": "store without Valve ok"
+ },
+ {
+  "file": "apps/hearth/src/steamlink.rs",
+  "find": "        if !name.is_empty() && t.stats.iter().any(|s| s.name == name) {",
+  "replace": "        if false {",
+  "why": "duplicate names passed on"
+ },
+ {
+  "file": "apps/hearth/src/steamlink.rs",
+  "find": "            let unlock_time = if unlocked { u.unlock_times.get(&(d.id, a.bit)).copied().unwrap_or(0) } else { 0 };",
+  "replace": "            let unlock_time = u.unlock_times.get(&(d.id, a.bit)).copied().unwrap_or(0);",
+  "why": "locked achievement with a time"
+ },
+ {
+  "file": "apps/hearth/src/steamlink.rs",
+  "find": "    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;",
+  "replace": "    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o666))?;",
+  "why": "socket open to all"
+ },
+ {
+  "file": "apps/hearth/src/steamlink.rs",
+  "find": "        self.task.abort();\n        let _ = std::fs::remove_file(&self.path);",
+  "replace": "        self.task.abort();",
+  "why": "socket left behind"
+ },
+ {
+  "file": "apps/hearth/src/steamlink.rs",
+  "find": "    if r.read_line(&mut line).await.is_err() || !line.ends_with('\\n') {",
+  "replace": "    if r.read_line(&mut line).await.is_err() {",
+  "why": "partial request answered"
+ }
+]

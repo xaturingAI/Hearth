@@ -1,0 +1,28 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --test abi
+# defect: crates/hearth-steamclient/src/callbacks.rs:153 edit: CSteamID at the wrong offset
+# exit: 101
+# digest: 546da420dffed280
+FAIL  m3-abi-stats. a planted defect made the check fail at crates/hearth-steamclient/src/callbacks.rs:153: edit: CSteamID at the wrong offset (exit 101)
+running 1 test
+cpp_caller_agrees_with_hearth --- FAILED
+
+failures:
+
+---- cpp_caller_agrees_with_hearth stdout ----
+
+thread 'cpp_caller_agrees_with_hearth' (464169) panicked at crates/hearth-steamclient/tests/abi.rs:109:5:
+abi failed:
+FAIL <project>/crates/hearth-steamclient/tests/abi/abi.cpp:149: UserStatsReceived game=4242 result=1
+FAIL <project>/crates/hearth-steamclient/tests/abi/abi.cpp:182: call result
+2 failure(s)
+
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    cpp_caller_agrees_with_hearth
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.71s
+
+error: test failed, to rerun pass `-p hearth-steamclient --test abi`

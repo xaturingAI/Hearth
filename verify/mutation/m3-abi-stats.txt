@@ -1,0 +1,21 @@
+$ cargo test -q -p hearth-steamclient --test abi
+mutate m3-abi-stats
+files crates/hearth-steamclient/src/callbacks.rs, crates/hearth-steamclient/src/stats_methods.rs, crates/hearth-steamclient/src/lib.rs
+planted 6 edits from the list you wrote.
+killed    6. The check failed on a planted defect.
+survived  0. The check passed with the defect in place.
+invalid   0. The edit left code that does not parse, so it was not run.
+score     6 of 6 caught of the defects that ran, 100%.
+
+What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
+A count is about the defects planted and says nothing about the ones that were not.
+Edits are single and come from a fixed list, so a defect that needs two is not measured.
+The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
+
+every defect
+  killed    crates/hearth-steamclient/src/callbacks.rs:153  edit: CSteamID at the wrong offset. exit 101
+  killed    crates/hearth-steamclient/src/callbacks.rs:173  edit: name one byte early. exit 101
+  killed    crates/hearth-steamclient/src/callbacks.rs:142  edit: call completed fields swapped. exit 101
+  killed    crates/hearth-steamclient/src/stats_methods.rs:180  edit: float argument read as double. exit 101
+  killed    crates/hearth-steamclient/src/lib.rs:286  edit: callbacks never delivered. exit 101
+  killed    crates/hearth-steamclient/src/stats_methods.rs:255  edit: unlock never reported. exit 101

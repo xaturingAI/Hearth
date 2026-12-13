@@ -14,14 +14,16 @@
 //! install_dir=/home/u/.steam/steam/steamapps/common/Game
 //! build_id=12345
 //! online=1
+//! persona_name=Name
 //! ```
 //!
 //! `owned` is the launched app, after Hearth's ownership check: Valve's
 //! ownership ticket came back OK (`online=1`), or Valve could not be
 //! reached and the last library sync listed it (`online=0`, Steam's own
 //! offline-mode rule). Without a valid file nothing is owned: Hearth's
-//! client never assumes ownership. `build_id` and `online` may be absent
-//! (0 / offline); every other key is required.
+//! client never assumes ownership. `build_id`, `online` and `persona_name`
+//! (the account's Steam name, from Valve) may be absent (0 / offline /
+//! unknown); every other key is required.
 
 use std::collections::BTreeSet;
 use std::ffi::CString;
@@ -37,6 +39,7 @@ pub struct Session {
     pub install_dir: Option<CString>,
     pub build_id: i32,
     pub online: bool,
+    pub persona_name: Option<CString>,
 }
 
 impl Session {
@@ -63,6 +66,9 @@ impl Session {
         if let Some(d) = &self.install_dir {
             t.push_str(&format!("install_dir={}\n", s(d)));
         }
+        if let Some(n) = &self.persona_name {
+            t.push_str(&format!("persona_name={}\n", s(n)));
+        }
         t
     }
 
@@ -70,7 +76,7 @@ impl Session {
     /// required key, or a string with a NUL makes the whole file invalid.
     pub fn parse(text: &str) -> Option<Session> {
         let mut seen = BTreeSet::new();
-        let (mut appid, mut steam_id, mut owned, mut language, mut languages, mut country, mut install_dir, mut build_id, mut online) = (None, None, None, None, None, None, None, None, None);
+        let (mut appid, mut steam_id, mut owned, mut language, mut languages, mut country, mut install_dir, mut build_id, mut online, mut persona_name) = (None, None, None, None, None, None, None, None, None, None);
         for line in text.lines() {
             if line.is_empty() {
                 continue;
@@ -94,6 +100,7 @@ impl Session {
                 "languages" => languages = Some(cs(v)?),
                 "country" => country = Some(cs(v)?),
                 "install_dir" => install_dir = Some(cs(v)?),
+                "persona_name" => persona_name = Some(cs(v)?),
                 "build_id" => build_id = Some(v.parse::<i32>().ok()?),
                 "online" => {
                     online = Some(match v {
@@ -115,6 +122,7 @@ impl Session {
             install_dir,
             build_id: build_id.unwrap_or(0),
             online: online.unwrap_or(false),
+            persona_name,
         })
     }
 }
@@ -183,6 +191,7 @@ pub fn test_sample() -> Session {
         install_dir: Some(CString::new("/games/It gets so lonely here").unwrap()),
         build_id: 42,
         online: true,
+        persona_name: Some(CString::new("Hearth Tester").unwrap()),
     }
 }
 
@@ -251,6 +260,7 @@ mod tests {
         assert_eq!(Session::parse(&s.to_text()), Some(s.clone()));
         let none = Session {
             install_dir: None,
+            persona_name: None,
             owned: BTreeSet::new(),
             ..s.clone()
         };
@@ -271,6 +281,8 @@ mod tests {
             format!("{good}token=secret\n"),
             format!("{good}garbage\n"),
             good.replace("country=US", "country=U\0S"),
+            format!("{good}persona_name=Again\n"),
+            good.replace("persona_name=Hearth Tester", "persona_name=Hear\0th"),
         ];
         for b in &bad {
             assert_eq!(Session::parse(b), None, "{b:?}");

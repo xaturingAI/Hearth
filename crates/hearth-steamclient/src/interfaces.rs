@@ -176,9 +176,15 @@ pub fn get_checked(family: &str, user: i32, pipe: i32, version: Option<&str>) ->
         return std::ptr::null_mut();
     }
     let Some(i) = version.and_then(index_of) else { return std::ptr::null_mut() };
-    if !family.is_empty() && crate::generated::IFACES[i].family != family {
+    let iface = &crate::generated::IFACES[i];
+    if !family.is_empty() && iface.family != family {
         crate::record("Refused", Some(&format!("{v} not an {family}")));
         return std::ptr::null_mut();
+    }
+    // ISteamUserStats without RequestCurrentStats (013+): Steam fetches the
+    // game's stats by itself.
+    if iface.family == "ISteamUserStats" && !iface.methods.iter().any(|m| m.name == "RequestCurrentStats") {
+        crate::stats_methods::auto_fetch_once();
     }
     object_for(v)
 }
@@ -303,17 +309,27 @@ unsafe extern "C" fn get_app_install_dir(_this: *mut c_void, appid: u32, buf: *m
 extern "C" fn get_h_steam_user(_this: *mut c_void) -> i32 {
     crate::guard(0, || if session_static().is_some() { 1 } else { 0 })
 }
-/// "Logged on to Steam right now?" No: during play Hearth keeps no live
-/// connection to Valve yet (milestone 3 adds it), so saying yes would
-/// misstate the account's state. Valve's ownership check at launch is in
-/// the session (`online`), not here.
+/// "Logged on to Steam right now?" Only when Valve confirmed this launch
+/// (`online` in the session) and the live link says Hearth is connected to
+/// Valve now.
 extern "C" fn b_logged_on(_this: *mut c_void) -> i8 {
-    crate::guard(0, || 0)
+    crate::guard(0, || i8::from(session_static().is_some_and(|s| s.online) && crate::link::online()))
 }
 extern "C" fn get_steam_id(_this: *mut c_void) -> u64 {
     crate::guard(0, || {
         answer("ISteamUser::GetSteamID");
         session_static().map_or(0, |s| s.steam_id)
+    })
+}
+
+// ISteamFriends
+
+/// The account's Steam name as Valve sent it at launch, or "" when Hearth
+/// could not ask (Steam never hands a game a null name).
+extern "C" fn get_persona_name(_this: *mut c_void) -> *const c_char {
+    crate::guard(c"".as_ptr(), || {
+        answer("ISteamFriends::GetPersonaName");
+        session_str(|s| s.persona_name.as_ref().map_or(c"".as_ptr(), |n| n.as_ptr()))
     })
 }
 
@@ -391,7 +407,8 @@ pub fn implemented(family: &str, name: &str, sig: &str) -> Option<Slot> {
         ("ISteamApps", "GetAppOwner", "CSteamID()") | ("ISteamUser", "GetSteamID", "CSteamID()") => slot!(get_steam_id as extern "C" fn(*mut c_void) -> u64, extern "C" fn(*mut c_void) -> u64),
         ("ISteamUser", "GetHSteamUser", "int32_t()") => slot!(get_h_steam_user as I32, I32),
         ("ISteamUser", "BLoggedOn", "int8_t()") => slot!(b_logged_on as I8, I8),
-        _ => return None,
+        ("ISteamFriends", "GetPersonaName", "const char *()") => slot!(get_persona_name as Str, Str),
+        _ => return crate::stats_methods::implemented(family, name, sig),
     })
 }
 
@@ -695,6 +712,48 @@ mod tests {
             // Owning another app does not make this one owned.
             *crate::session::TEST_SESSION.lock().unwrap() = Some(crate::session::Session { owned: [440].into(), ..s });
             assert_eq!((sub(apps), sub_app(apps, 440), sub_app(apps, 2386250)), (0, 1, 0));
+        });
+    }
+
+    /// lo-logged-on: logged on only with a Valve-confirmed session and the
+    /// link saying Hearth is connected now; the persona name is Valve's from
+    /// the session, never a null pointer.
+    #[test]
+    fn logged_on_and_persona_name() {
+        crate::with_log(|_| {
+            let d = tempfile::tempdir().unwrap();
+            let lo = |online: bool, link: Option<&str>| {
+                let mut s = crate::session::test_sample();
+                s.online = online;
+                *crate::session::TEST_SESSION.lock().unwrap() = Some(s);
+                *crate::link::TEST_LINK.lock().unwrap() = None;
+                if let Some(ans) = link {
+                    let sub = tempfile::tempdir_in(d.path()).unwrap().keep();
+                    let a = ans.to_owned();
+                    crate::link::test_server(&sub, move |_| Some(a.clone()));
+                }
+                crate::link::forget_online();
+                b_logged_on(std::ptr::null_mut())
+            };
+            assert_eq!(lo(true, Some("hello\t1\nend\n")), 1);
+            assert_eq!(lo(false, Some("hello\t1\nend\n")), 0, "Valve did not confirm this launch");
+            assert_eq!(lo(true, Some("hello\t0\nend\n")), 0, "Hearth not connected");
+            assert_eq!(lo(true, None), 0, "no link");
+            *crate::session::TEST_SESSION.lock().unwrap() = None;
+            crate::link::forget_online();
+            assert_eq!(b_logged_on(std::ptr::null_mut()), 0, "no session");
+            *crate::link::TEST_LINK.lock().unwrap() = None;
+            let name = |s: Option<crate::session::Session>| {
+                *crate::session::TEST_SESSION.lock().unwrap() = s;
+                let p = get_persona_name(std::ptr::null_mut());
+                assert!(!p.is_null());
+                // SAFETY: a valid C string from the session or the static "".
+                unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_owned()
+            };
+            assert_eq!(name(Some(crate::session::test_sample())), "Hearth Tester");
+            assert_eq!(name(Some(crate::session::Session { persona_name: None, ..crate::session::test_sample() })), "");
+            assert_eq!(name(None), "");
+            crate::link::forget_online();
         });
     }
 }

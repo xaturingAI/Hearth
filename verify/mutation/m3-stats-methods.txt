@@ -1,0 +1,30 @@
+$ cargo test -q -p hearth-steamclient --lib stats_methods::
+mutate m3-stats-methods
+files crates/hearth-steamclient/src/stats_methods.rs
+planted 15 edits from the list you wrote.
+killed    15. The check failed on a planted defect.
+survived  0. The check passed with the defect in place.
+invalid   0. The edit left code that does not parse, so it was not run.
+score     15 of 15 caught of the defects that ran, 100%.
+
+What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
+A count is about the defects planted and says nothing about the ones that were not.
+Edits are single and come from a fixed list, so a defect that needs two is not measured.
+The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
+
+every defect
+  killed    crates/hearth-steamclient/src/stats_methods.rs:77  edit: no link reported ok. exit 101
+  killed    crates/hearth-steamclient/src/stats_methods.rs:79  edit: refused table installed. exit 101
+  killed    crates/hearth-steamclient/src/stats_methods.rs:77  edit: broken answer ok. exit 101
+  killed    crates/hearth-steamclient/src/stats_methods.rs:105  edit: wrong game id. exit 101
+  killed    crates/hearth-steamclient/src/stats_methods.rs:226  edit: store without session. exit 101
+  killed    crates/hearth-steamclient/src/stats_methods.rs:238  edit: old crc kept after a store. exit 101
+  killed    crates/hearth-steamclient/src/stats_methods.rs:86  edit: refetch drops unsaved changes. exit 101
+  killed    crates/hearth-steamclient/src/stats_methods.rs:233  edit: Valve asked for nothing. exit 101
+  killed    crates/hearth-steamclient/src/stats_methods.rs:238  edit: refused store marked stored. exit 101
+  killed    crates/hearth-steamclient/src/stats_methods.rs:251  edit: unlocks reported after refusal. exit 101
+  killed    crates/hearth-steamclient/src/stats_methods.rs:254  edit: reverted unlock reported. exit 101
+  killed    crates/hearth-steamclient/src/stats_methods.rs:290  edit: other users answered. exit 101
+  killed    crates/hearth-steamclient/src/stats_methods.rs:301  edit: other user stat read. exit 101
+  killed    crates/hearth-steamclient/src/stats_methods.rs:93  edit: old strings freed. exit 101
+  killed    crates/hearth-steamclient/src/stats_methods.rs:330  edit: unknown call completed. exit 101

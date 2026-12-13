@@ -97,19 +97,26 @@ pub fn launch(ctx: &mut Context, query: &str, hearth_client: bool) -> anyhow::Re
     let paths = ctx.paths.clone();
     let secrets = ctx.secrets.clone();
     rt.block_on(async move {
-        tokio::spawn(launch::run(paths, secrets, game, plan, tx));
+        // The launch task also cleans up after the game (Steam told the game
+        // ended, session file and link removed): wait for all of it; the
+        // channel closes when it is done.
+        let task = tokio::spawn(launch::run(paths, secrets, game, plan, tx));
+        let mut failed = None;
         while let Some(ev) = rx.recv().await {
             match ev {
                 Event::Waiting(s) => eprintln!("{s}"),
                 Event::Started { .. } => eprintln!("running…"),
                 Event::Exited { code, minutes } => {
                     eprintln!("exited{}; Hearth playtime {minutes} min", code.map(|c| format!(" with code {c}")).unwrap_or_default());
-                    return Ok(());
                 }
-                Event::Failed(e) => anyhow::bail!(e),
+                Event::Failed(e) => failed = Some(e),
             }
         }
-        Ok(())
+        let _ = task.await;
+        match failed {
+            Some(e) => anyhow::bail!(e),
+            None => Ok(()),
+        }
     })
 }
 

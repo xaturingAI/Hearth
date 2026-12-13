@@ -1,0 +1,323 @@
+//! Hearth's side of the live link to its steamclient inside a game.
+//!
+//! While a game runs on Hearth's client, the launching Hearth keeps the
+//! account's one Steam connection and answers the game's client on a Unix
+//! socket (see `hearth_steamclient::link`): `hello`, `stats`, `store`.
+//! Only this game, only the signed-in account, only a peer of the same
+//! user. Valve is told the account is playing the game while the link
+//! lives (`CMsgClientGamesPlayed`).
+
+use hearth_steamclient::userstats::{self, Ach, Kind, Stat, Table};
+use std::ffi::CString;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use steam_vent::Connection;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{UnixListener, UnixStream};
+
+/// Longest request line read.
+const MAX_REQUEST: u64 = 64 * 1024;
+
+/// What the link needs to answer for one game.
+#[derive(Clone)]
+pub struct Game {
+    pub appid: u32,
+    pub steam_id: u64,
+    pub language: String,
+}
+
+/// Where answers come from: Valve through the connection, or (tests) a
+/// stand-in with the same shape.
+pub trait Valve: Send + Sync + 'static {
+    fn online(&self) -> bool;
+    fn stats(&self, g: &Game) -> impl std::future::Future<Output = Option<hearth_steam::stats::UserStats>> + Send;
+    fn store(&self, g: &Game, crc: u32, changes: &[(u32, u32)]) -> impl std::future::Future<Output = Option<hearth_steam::stats::Stored>> + Send;
+}
+
+/// Valve through the account's connection. `online` is what the last
+/// check said: Valve answered an ownership-ticket request for this game
+/// within 10 s (checked when the link starts and every 30 s after).
+pub struct Live {
+    conn: Connection,
+    online: Arc<std::sync::atomic::AtomicBool>,
+    _probe: tokio::task::JoinHandle<()>,
+}
+
+impl Live {
+    /// Starts the periodic check; `online` starts true (Valve just
+    /// confirmed ownership on this connection).
+    pub fn new(conn: Connection, appid: u32) -> Live {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let online = Arc::new(AtomicBool::new(true));
+        let (c, o) = (conn.clone(), online.clone());
+        let probe = tokio::spawn(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                let ok = matches!(tokio::time::timeout(std::time::Duration::from_secs(10), hearth_steam::library::owns_now(&c, appid)).await, Ok(Ok(_)));
+                if o.swap(ok, Ordering::Relaxed) != ok {
+                    tracing::info!(appid, online = ok, "Steam connection for the running game");
+                }
+            }
+        });
+        Live { conn, online, _probe: probe }
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self._probe.abort();
+    }
+}
+
+impl Valve for Live {
+    fn online(&self) -> bool {
+        self.online.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    async fn stats(&self, g: &Game) -> Option<hearth_steam::stats::UserStats> {
+        hearth_steam::stats::get_user_stats(&self.conn, g.appid, g.steam_id, &g.language).await.map_err(|e| tracing::warn!(appid = g.appid, "stats from Steam: {e}")).ok()
+    }
+    async fn store(&self, g: &Game, crc: u32, changes: &[(u32, u32)]) -> Option<hearth_steam::stats::Stored> {
+        hearth_steam::stats::store_user_stats(&self.conn, g.appid, g.steam_id, crc, changes).await.map_err(|e| tracing::warn!(appid = g.appid, "storing stats at Steam: {e}")).ok()
+    }
+}
+
+/// Valve's answer as the table the game's client reads. Entries a game
+/// could not tell apart (a repeated stat or achievement name) keep the
+/// first one.
+pub fn table_from(u: &hearth_steam::stats::UserStats) -> Table {
+    use hearth_steam::stats::StatKind as K;
+    let mut t = Table { crc: u.crc, ..Table::default() };
+    for d in &u.defs {
+        let Ok(name) = CString::new(d.name.as_str()) else { continue };
+        if !name.is_empty() && t.stats.iter().any(|s| s.name == name) {
+            continue;
+        }
+        let kind = match d.kind {
+            K::Int => Kind::Int,
+            K::Float => Kind::Float,
+            K::AvgRate => Kind::AvgRate,
+            K::Achievements | K::GroupAchievements => Kind::Block,
+        };
+        let value = u.values.get(&d.id).copied().unwrap_or(0);
+        t.stats.push(Stat { id: d.id, kind, name, value, stored: value });
+        for a in &d.bits {
+            let (Ok(n), Ok(display), Ok(desc)) = (CString::new(a.name.as_str()), CString::new(a.display_name.as_str()), CString::new(a.desc.as_str())) else { continue };
+            if t.achs.iter().any(|x| x.name == n) {
+                continue;
+            }
+            let unlocked = value & (1 << a.bit) != 0;
+            let unlock_time = if unlocked { u.unlock_times.get(&(d.id, a.bit)).copied().unwrap_or(0) } else { 0 };
+            t.achs.push(Ach { stat: d.id, bit: a.bit, name: n, unlock_time, hidden: a.hidden, display, desc });
+        }
+    }
+    t
+}
+
+/// The answer to one request line.
+pub async fn answer(valve: &impl Valve, g: &Game, line: &str) -> String {
+    let req = line.strip_suffix('\n').unwrap_or(line);
+    if req == "hello" {
+        return format!("hello\t{}\nend\n", u8::from(valve.online()));
+    }
+    if req == "stats" {
+        return match valve.stats(g).await {
+            Some(u) if u.eresult == 1 => table_from(&u).encode(1),
+            Some(u) => Table::default().encode(u.eresult),
+            None => Table::default().encode(3),
+        };
+    }
+    if let Some((crc, changes)) = userstats::parse_store(line) {
+        return match valve.store(g, crc, &changes).await {
+            Some(s) => userstats::encode_stored(s.eresult, s.crc, &s.reverted),
+            None => userstats::encode_stored(3, crc, &[]),
+        };
+    }
+    "error\tunknown request\nend\n".into()
+}
+
+/// A peer may talk to the link only if it runs as this user.
+fn same_user(s: &UnixStream) -> bool {
+    // SAFETY: geteuid has no preconditions.
+    let me = unsafe { libc::geteuid() };
+    s.peer_cred().is_ok_and(|c| c.uid() == me)
+}
+
+async fn serve_one<V: Valve>(valve: Arc<V>, g: Arc<Game>, s: UnixStream) {
+    if !same_user(&s) {
+        tracing::warn!("refused a steamclient link peer of another user");
+        return;
+    }
+    let (r, mut w) = s.into_split();
+    let mut line = String::new();
+    let mut r = BufReader::new(r).take(MAX_REQUEST);
+    if r.read_line(&mut line).await.is_err() || !line.ends_with('\n') {
+        return;
+    }
+    let a = answer(&*valve, &g, &line).await;
+    let _ = w.write_all(a.as_bytes()).await;
+}
+
+/// The running link; dropping it stops answering and removes the socket.
+pub struct Link {
+    path: PathBuf,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.task.abort();
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+/// Listens at `path` (replacing a stale socket; mode 0600).
+pub fn start<V: Valve>(path: &Path, valve: Arc<V>, game: Game) -> std::io::Result<Link> {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::remove_file(path);
+    let l = UnixListener::bind(path)?;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+    let g = Arc::new(game);
+    let task = tokio::spawn(async move {
+        loop {
+            let Ok((s, _)) = l.accept().await else { return };
+            tokio::spawn(serve_one(valve.clone(), g.clone(), s));
+        }
+    });
+    Ok(Link { path: path.to_path_buf(), task })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hearth_steam::stats::{AchDef, StatDef, StatKind, Stored, UserStats};
+    use std::collections::BTreeMap;
+    use std::sync::Mutex;
+
+    /// (appid, steam id, crc, changes) of each store Valve was asked for.
+    type StoreAsk = (u32, u64, u32, Vec<(u32, u32)>);
+
+    struct Fake {
+        online: bool,
+        stats: Option<UserStats>,
+        stored: Option<Stored>,
+        seen: Mutex<Vec<StoreAsk>>,
+    }
+
+    impl Valve for Fake {
+        fn online(&self) -> bool {
+            self.online
+        }
+        async fn stats(&self, _g: &Game) -> Option<UserStats> {
+            self.stats.clone()
+        }
+        async fn store(&self, g: &Game, crc: u32, changes: &[(u32, u32)]) -> Option<Stored> {
+            self.seen.lock().unwrap().push((g.appid, g.steam_id, crc, changes.to_vec()));
+            self.stored.clone()
+        }
+    }
+
+    fn ach(bit: u8, name: &str) -> AchDef {
+        AchDef { bit, name: name.into(), display_name: format!("{name} shown"), desc: "d".into(), hidden: bit == 2 }
+    }
+
+    fn valve_stats() -> UserStats {
+        UserStats {
+            eresult: 1,
+            crc: 42,
+            defs: vec![
+                StatDef { id: 1, kind: StatKind::Int, name: "DEATHS".into(), bits: vec![] },
+                StatDef { id: 2, kind: StatKind::Float, name: "TIME".into(), bits: vec![] },
+                StatDef { id: 3, kind: StatKind::Achievements, name: "".into(), bits: vec![ach(0, "A0"), ach(2, "A2"), ach(5, "A5")] },
+                StatDef { id: 4, kind: StatKind::Int, name: "DEATHS".into(), bits: vec![] },
+                StatDef { id: 5, kind: StatKind::GroupAchievements, name: "".into(), bits: vec![ach(0, "A0"), ach(1, "G1")] },
+                StatDef { id: 6, kind: StatKind::AvgRate, name: "RATE".into(), bits: vec![] },
+            ],
+            values: BTreeMap::from([(1, 9), (2, 2.5f32.to_bits()), (3, 0b100001), (5, 0b10)]),
+            unlock_times: BTreeMap::from([((3, 0), 100), ((3, 5), 0), ((3, 2), 555), ((5, 1), 200)]),
+        }
+    }
+
+    fn game() -> Game {
+        Game { appid: 2386250, steam_id: 76561198000000001, language: "english".into() }
+    }
+
+    /// lk-table: Valve's stats become exactly the table the game reads:
+    /// values, block bits, unlock times only for unlocked bits, first of
+    /// any repeated name.
+    #[test]
+    fn table_matches_valve() {
+        let t = table_from(&valve_stats());
+        assert_eq!(t.crc, 42);
+        assert_eq!(t.stats.iter().map(|s| (s.id, s.kind, s.value, s.stored)).collect::<Vec<_>>(), [(1, Kind::Int, 9, 9), (2, Kind::Float, 2.5f32.to_bits(), 2.5f32.to_bits()), (3, Kind::Block, 0b100001, 0b100001), (5, Kind::Block, 0b10, 0b10), (6, Kind::AvgRate, 0, 0)]);
+        assert_eq!(
+            t.achs.iter().map(|a| (a.stat, a.bit, a.name.to_str().unwrap(), a.unlock_time, a.hidden)).collect::<Vec<_>>(),
+            [(3, 0, "A0", 100, false), (3, 2, "A2", 0, true), (3, 5, "A5", 0, false), (5, 1, "G1", 200, false)]
+        );
+        assert_eq!(t.achievement(c"A0"), Some((true, 100)));
+        assert_eq!(t.achievement(c"A2"), Some((false, 0)));
+        assert_eq!(t.display_attribute(c"A5", c"name"), Some(c"A5 shown"));
+        // What the game's client decodes is the same table.
+        assert_eq!(Table::decode(&t.encode(1)), Some((1, t)));
+    }
+
+    /// lk-answers: each request gets Valve's answer for this game and
+    /// account; failures are Valve's result or "no connection", never data.
+    #[test]
+    fn answers_carry_valve_results_only() {
+        let rt = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let g = game();
+        let f = Fake { online: true, stats: Some(valve_stats()), stored: Some(Stored { eresult: 1, crc: 43, reverted: vec![(1, 9)] }), seen: Mutex::new(vec![]) };
+        rt.block_on(async {
+            assert_eq!(answer(&f, &g, "hello\n").await, "hello\t1\nend\n");
+            assert_eq!(answer(&f, &g, "stats\n").await, table_from(&valve_stats()).encode(1));
+            let st = answer(&f, &g, &userstats::store_line(42, &[(1, 10), (3, 0b100101)])).await;
+            assert_eq!(userstats::decode_stored(&st), Some((1, 43, vec![(1, 9)])));
+            assert_eq!(*f.seen.lock().unwrap(), vec![(2386250, 76561198000000001, 42, vec![(1, 10), (3, 0b100101)])]);
+            assert_eq!(answer(&f, &g, "bogus\n").await, "error\tunknown request\nend\n");
+            assert_eq!(answer(&f, &g, "store\tx\n").await, "error\tunknown request\nend\n");
+            let off = Fake { online: false, stats: None, stored: None, seen: Mutex::new(vec![]) };
+            assert_eq!(answer(&off, &g, "hello\n").await, "hello\t0\nend\n");
+            assert_eq!(Table::decode(&answer(&off, &g, "stats\n").await), Some((3, Table::default())));
+            assert_eq!(userstats::decode_stored(&answer(&off, &g, &userstats::store_line(42, &[(1, 1)])).await), Some((3, 42, vec![])));
+            let mut refused = valve_stats();
+            refused.eresult = 8;
+            let r = Fake { online: true, stats: Some(refused), stored: None, seen: Mutex::new(vec![]) };
+            assert_eq!(Table::decode(&answer(&r, &g, "stats\n").await), Some((8, Table::default())));
+        });
+    }
+
+    /// lk-socket: the socket is private, answers a real client end to end,
+    /// survives a broken peer, and is gone when the link is dropped.
+    #[test]
+    fn socket_end_to_end() {
+        use std::io::{BufRead, Write};
+        use std::os::unix::fs::PermissionsExt;
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let d = tempfile::tempdir().unwrap();
+        let p = d.path().join("l.sock");
+        std::fs::write(&p, "stale").unwrap();
+        let f = Arc::new(Fake { online: true, stats: Some(valve_stats()), stored: None, seen: Mutex::new(vec![]) });
+        let link = rt.block_on(async { start(&p, f, game()) }).unwrap();
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        let ask = |req: &str| {
+            let mut s = std::os::unix::net::UnixStream::connect(&p).unwrap();
+            s.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+            s.write_all(req.as_bytes()).unwrap();
+            s.shutdown(std::net::Shutdown::Write).unwrap();
+            let mut out = String::new();
+            for l in std::io::BufReader::new(s).lines() {
+                out.push_str(&l.unwrap());
+                out.push('\n');
+            }
+            out
+        };
+        // A peer that sends no full line gets nothing, and the link lives on.
+        assert_eq!(ask("hel"), "");
+        assert_eq!(ask("hello\n"), "hello\t1\nend\n");
+        let (e, t) = Table::decode(&ask("stats\n")).unwrap();
+        assert_eq!((e, t), (1, table_from(&valve_stats())));
+        drop(link);
+        assert!(!p.exists());
+        assert!(std::os::unix::net::UnixStream::connect(&p).is_err());
+    }
+}

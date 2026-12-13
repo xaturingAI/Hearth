@@ -1,0 +1,62 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/callbacks.rs",
+  "find": "    let Some(front) = st.queue.front_mut() else { return false };",
+  "replace": "    let Some(front) = st.queue.back_mut() else { return false };",
+  "why": "LIFO instead of FIFO"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/callbacks.rs",
+  "find": "    state().queue.pop_front().is_some()",
+  "replace": "    state().queue.pop_back().is_some()",
+  "why": "frees the wrong end"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/callbacks.rs",
+  "find": "Some((id, data, _)) => *id == expected && !buf.is_null() && size >= 0 && data.len() <= size as usize,",
+  "replace": "Some((_, data, _)) => !buf.is_null() && size >= 0 && data.len() <= size as usize,",
+  "why": "any callback id accepted"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/callbacks.rs",
+  "find": "Some((id, data, _)) => *id == expected && !buf.is_null() && size >= 0 && data.len() <= size as usize,",
+  "replace": "Some((id, _, _)) => *id == expected && !buf.is_null(),",
+  "why": "small buffer overrun"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/callbacks.rs",
+  "find": "    let (_, data, was_failed) = st.results.remove(&call).expect(\"checked\");",
+  "replace": "    let (_, data, was_failed) = st.results.get(&call).cloned().expect(\"checked\");",
+  "why": "result handed out twice"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/callbacks.rs",
+  "find": "    set_failed(u8::from(was_failed));\n    true",
+  "replace": "    set_failed(0);\n    true",
+  "why": "failed call reported ok"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/callbacks.rs",
+  "find": "    b.extend(steam_id.to_le_bytes());\n    b.extend([0; 4]);\n    b\n}",
+  "replace": "    b.extend([0; 4]);\n    b.extend(steam_id.to_le_bytes());\n    b\n}",
+  "why": "CSteamID at the wrong offset"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/callbacks.rs",
+  "find": "    let len = name.iter().position(|c| *c == 0).unwrap_or(name.len()).min(127);",
+  "replace": "    let len = name.iter().position(|c| *c == 0).unwrap_or(name.len()).min(128);",
+  "why": "name not NUL-terminated"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/callbacks.rs",
+  "find": "    NEXT_CALL.fetch_add(1, Ordering::Relaxed)",
+  "replace": "    NEXT_CALL.load(Ordering::Relaxed)",
+  "why": "same handle for every call"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/callbacks.rs",
+  "find": "let m = CallbackMsg { h_steam_user: 1, i_callback: front.id,",
+  "replace": "let m = CallbackMsg { h_steam_user: 0, i_callback: front.id,",
+  "why": "wrong HSteamUser"
+ }
+]

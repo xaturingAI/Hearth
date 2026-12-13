@@ -1,0 +1,44 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/link.rs",
+  "find": "        if l == \"end\\n\" {\n            return Some(out);",
+  "replace": "        if l.starts_with(\"end\") {\n            return Some(out);",
+  "why": "cut-off end accepted"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/link.rs",
+  "find": "        if n == 0 || out.len() + l.len() > MAX_ANSWER {",
+  "replace": "        if n == 0 {",
+  "why": "no size cap"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/link.rs",
+  "find": "    request(\"hello\\n\", Duration::from_millis(300)).is_some_and(|a| a == \"hello\\t1\\nend\\n\")",
+  "replace": "    request(\"hello\\n\", Duration::from_millis(300)).is_some_and(|a| a.starts_with(\"hello\\t1\"))",
+  "why": "loose online answer"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/link.rs",
+  "find": "            if at.elapsed() >= Duration::from_secs(5) && !REFRESHING.swap(true, Ordering::AcqRel) {",
+  "replace": "            if false {",
+  "why": "stale answer never refreshed"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/link.rs",
+  "find": "                    REFRESHING.store(false, Ordering::Release);\n                });",
+  "replace": "                });",
+  "why": "refresh only once"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/link.rs",
+  "find": "    if !line.ends_with('\\n') {\n        s.write_all(b\"\\n\").ok()?;\n    }",
+  "replace": "",
+  "why": "request without newline"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/link.rs",
+  "find": "                for job in rx {\n                    crate::guard((), job);\n                }",
+  "replace": "                for job in rx {\n                    std::thread::spawn(job);\n                }",
+  "why": "jobs out of order"
+ }
+]

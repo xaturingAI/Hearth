@@ -102,6 +102,94 @@ pub async fn owns_now(conn: &Connection, appid: u32) -> Result<bool> {
     Ok(resp.eresult() == 1)
 }
 
+/// Tells Valve what this account is playing (`CMsgClientGamesPlayed`,
+/// as Steam's client sends when a game starts); `None` = nothing (sent
+/// when it ends). Friends and the profile show it.
+pub async fn set_playing(conn: &Connection, appid: Option<u32>) -> Result<()> {
+    // Steam's client (and SteamKit, node-steam-user) send it under
+    // `ClientGamesPlayedWithDataBlob` (5410).
+    use steam_vent_proto_steam::enums_clientserver::EMsg;
+    conn.send_with_kind(games_played(appid), EMsg::k_EMsgClientGamesPlayedWithDataBlob).await?;
+    Ok(())
+}
+
+/// The persona state the user chose in Steam's friends list (0 offline,
+/// 1 online, 2 busy, 3 away, 4 snooze, 7 invisible), saved in
+/// `userdata/<account>/config/localconfig.vdf` as
+/// `"FriendStoreLocalPrefs_<account>" "{\"ePersonaState\":1,…}"`.
+/// `None` when the file does not say.
+pub fn saved_persona_state(localconfig: &str, account: u32) -> Option<u32> {
+    let key = format!("\"FriendStoreLocalPrefs_{account}\"");
+    let line = localconfig.lines().find(|l| l.trim_start().starts_with(&key))?;
+    let rest = &line[line.find("ePersonaState")? + "ePersonaState".len()..];
+    let rest = rest.trim_start_matches(['\\', '"', ':', ' ']);
+    let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    digits.parse().ok().filter(|s| *s <= 7 && *s != 5 && *s != 6)
+}
+
+/// Sets this session's persona state (what Steam's client sends at sign-in
+/// from the user's saved choice). Returns Valve's answer for this account:
+/// (persona state, app being played), or `None` if Valve did not answer.
+pub async fn set_persona(conn: &Connection, state: u32) -> Result<Option<(u32, u32)>> {
+    use steam_vent_proto_steam::steammessages_clientserver_friends::{CMsgClientChangeStatus, CMsgClientPersonaState};
+    let mut m = CMsgClientChangeStatus::new();
+    m.set_persona_state(state);
+    m.set_need_persona_response(true);
+    let answers = Box::pin(conn.on::<CMsgClientPersonaState>());
+    conn.send(m).await?;
+    Ok(own_entry(conn, answers).await.map(|f| (f.persona_state(), f.game_played_app_id())))
+}
+
+/// This account's entry from the persona messages that follow (messages
+/// about other users are skipped), within 5 s.
+async fn own_entry(
+    conn: &Connection,
+    mut answers: impl futures_util::Stream<Item = std::result::Result<steam_vent_proto_steam::steammessages_clientserver_friends::CMsgClientPersonaState, steam_vent::NetworkError>> + Unpin,
+) -> Option<steam_vent_proto_steam::steammessages_clientserver_friends::cmsg_client_persona_state::Friend> {
+    use futures_util::StreamExt;
+    let me = u64::from(conn.steam_id());
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        while let Some(Ok(p)) = answers.next().await {
+            if let Some(f) = p.friends.into_iter().find(|f| f.friendid() == me) {
+                return Some(f);
+            }
+        }
+        None
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// The account's Steam name (persona name), from Valve. `None` when Valve
+/// sends none.
+pub async fn persona_name(conn: &Connection) -> Result<Option<String>> {
+    use steam_vent_proto_steam::steammessages_clientserver_friends::{CMsgClientPersonaState, CMsgClientRequestFriendData};
+    let me = u64::from(conn.steam_id());
+    let mut req = CMsgClientRequestFriendData::new();
+    // PlayerName.
+    req.set_persona_state_requested(2);
+    req.friends.push(me);
+    let answers = Box::pin(conn.on::<CMsgClientPersonaState>());
+    conn.send(req).await?;
+    Ok(own_entry(conn, answers).await.map(|f| f.player_name().to_owned()).filter(|n| !n.is_empty() && !n.contains(['\n', '\r', '\0'])))
+}
+
+/// The message [`set_playing`] sends.
+pub fn games_played(appid: Option<u32>) -> steam_vent_proto_steam::steammessages_clientserver::CMsgClientGamesPlayed {
+    use steam_vent_proto_steam::steammessages_clientserver::{CMsgClientGamesPlayed, cmsg_client_games_played::GamePlayed};
+    let mut m = CMsgClientGamesPlayed::new();
+    // Linux, as the login says (steam-vent logs on with os type 203).
+    m.set_client_os_type(203);
+    if let Some(appid) = appid {
+        let mut g = GamePlayed::new();
+        g.set_game_id(u64::from(appid));
+        g.set_process_id(std::process::id());
+        m.games_played.push(g);
+    }
+    m
+}
+
 /// Store artwork for `appids`, in batches. Apps the store does not know
 /// (delisted, tools) get the classic per-appid paths as a fallback.
 pub async fn store_art(conn: &Connection, appids: &[u32]) -> Result<Vec<(u32, StoreArt)>> {
@@ -203,6 +291,31 @@ pub fn icon_url(appid: u32, hash: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// gp-persona: the saved choice is read only from this account's entry
+    /// and only as a real persona state.
+    #[test]
+    fn saved_persona_state_is_this_accounts_choice() {
+        let cfg = "\t\t\"FriendStoreLocalPrefs_93635276\"\t\t\"{\\\"ePersonaState\\\":1,\\\"strNonFriendsAllowedToMsg\\\":\\\"\\\"}\"\n";
+        assert_eq!(saved_persona_state(cfg, 93635276), Some(1));
+        assert_eq!(saved_persona_state(cfg, 1), None);
+        assert_eq!(saved_persona_state(&cfg.replace(":1,", ":7,"), 93635276), Some(7));
+        assert_eq!(saved_persona_state(&cfg.replace(":1,", ":0,"), 93635276), Some(0));
+        for bad in [":9,", ":5,", ":x,", ":,"] {
+            assert_eq!(saved_persona_state(&cfg.replace(":1,", bad), 93635276), None, "{bad}");
+        }
+        assert_eq!(saved_persona_state("", 93635276), None);
+    }
+
+    /// gp-message: playing names exactly this app; stopping names none.
+    #[test]
+    fn games_played_names_only_this_app() {
+        let on = games_played(Some(2386250));
+        assert_eq!(on.games_played.len(), 1);
+        assert_eq!(on.games_played[0].game_id(), 2386250);
+        assert_eq!(on.games_played[0].process_id(), std::process::id());
+        assert!(games_played(None).games_played.is_empty());
+    }
 
     #[test]
     fn hashed_names_use_the_format_string() {

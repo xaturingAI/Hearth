@@ -1,0 +1,27 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --lib stats_methods::
+# defect: crates/hearth-steamclient/src/stats_methods.rs:77 edit: no link reported ok
+# exit: 101
+# digest: cc1eeb9be26415b1
+FAIL  m3-stats-methods. a planted defect made the check fail at crates/hearth-steamclient/src/stats_methods.rs:77: edit: no link reported ok (exit 101)
+running 6 tests
+... 3/6
+stats_methods::tests::current_stats_come_from_the_link --- FAILED
+..
+failures:
+
+---- stats_methods::tests::current_stats_come_from_the_link stdout ----
+
+thread 'stats_methods::tests::current_stats_come_from_the_link' (442134) panicked at crates/hearth-steamclient/src/stats_methods.rs:520:9:
+assertion `left == right` failed
+  left: [(1101, [74, 105, 36, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 76, 94, 2, 1, 0, 16, 1, 0, 0, 0, 0])]
+ right: [(1101, [74, 105, 36, 0, 0, 0, 0, 0, 3, 0, 0, 0, 1, 76, 94, 2, 1, 0, 16, 1, 0, 0, 0, 0])]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    stats_methods::tests::current_stats_come_from_the_link
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 28 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p hearth-steamclient --lib`

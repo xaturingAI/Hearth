@@ -392,13 +392,17 @@ pub fn hearth_client_plan(db: &mut Database, _paths: &Paths, config: &Config, ga
 
     let log = log_file(game.id).with_file_name(format!("steamclient-{appid}.log"));
     let _ = std::fs::remove_file(&log);
-    spec.env.retain(|(k, _)| !matches!(k.as_str(), "UMU_ID" | "HOME" | "HEARTH_STEAMCLIENT_LOG" | "HEARTH_STEAMCLIENT_SESSION"));
+    spec.env.retain(|(k, _)| !matches!(k.as_str(), "UMU_ID" | "HOME" | "HEARTH_STEAMCLIENT_LOG" | "HEARTH_STEAMCLIENT_SESSION" | "HEARTH_STEAMCLIENT_LINK"));
     spec.env.push(("HOME".into(), home.to_string_lossy().into_owned()));
     // Written by `run` after Valve's ownership check, removed at exit.
     let session = steamclient_home()?.with_file_name(format!("hearth-steamclient-{appid}.session"));
     let _ = std::fs::remove_file(&session);
     spec.env.push(("HEARTH_STEAMCLIENT_SESSION".into(), session.to_string_lossy().into_owned()));
     spec.env.push(("HEARTH_STEAMCLIENT_LOG".into(), log.to_string_lossy().into_owned()));
+    // The live link (stats, achievements, "logged on"): served by `run`
+    // while the game runs, only when Valve is reachable.
+    let link = steamclient_home()?.with_file_name(format!("hearth-steamclient-{appid}.sock"));
+    spec.env.push(("HEARTH_STEAMCLIENT_LINK".into(), link.to_string_lossy().into_owned()));
     Ok(plan)
 }
 
@@ -434,17 +438,57 @@ async fn run_inner(
     // after the ownership check passed and removed however the launch ends
     // (the guard's Drop), except a hard kill of Hearth itself.
     let mut _session = None;
+    let mut live: Option<(steam_vent::Connection, u32, Option<crate::steamlink::Link>)> = None;
     if let Plan::Process { steam_appid: Some(appid), spec, .. } = &plan {
-        let target = spec.env.iter().find(|(k, _)| k == "HEARTH_STEAMCLIENT_SESSION").map(|(_, p)| PathBuf::from(p));
+        let env = |key: &str| spec.env.iter().find(|(k, _)| k == key).map(|(_, p)| PathBuf::from(p));
+        let target = env("HEARTH_STEAMCLIENT_SESSION");
+        let link_path = env("HEARTH_STEAMCLIENT_LINK");
         let install = game.install.as_ref().map(|i| i.path.clone());
         let appid = *appid;
-        _session = owned_then_session(ensure_owned(paths, secrets, game, appid), target.as_deref(), |online| {
+        let mut conn = None;
+        let persona_name = std::sync::Mutex::new(None);
+        let wants_session = target.is_some();
+        let check = async {
+            let (online, c) = ensure_owned(paths, secrets, game, appid).await?;
+            if wants_session && let Some(c) = &c {
+                let n = hearth_steam::library::persona_name(c).await.map_err(|e| tracing::warn!("Steam persona name: {e}")).ok().flatten();
+                *persona_name.lock().unwrap_or_else(|e| e.into_inner()) = n;
+            }
+            conn = c;
+            Ok(online)
+        };
+        _session = owned_then_session(check, target.as_deref(), |online| {
             let install = install.ok_or_else(|| anyhow::anyhow!("{} is not installed", game.title))?;
-            hearth_session(Ok(online), appid, steam_id(paths)?, &install).ok_or_else(|| anyhow::anyhow!("could not describe this launch for Hearth's Steam client (install path?)"))
+            let mut s = hearth_session(Ok(online), appid, steam_id(paths)?, &install).ok_or_else(|| anyhow::anyhow!("could not describe this launch for Hearth's Steam client (install path?)"))?;
+            // One line per key: a name with a line break is left out.
+            s.persona_name = persona_name.lock().unwrap_or_else(|e| e.into_inner()).take().filter(|n| !n.contains(['\n', '\r'])).and_then(|n| std::ffi::CString::new(n).ok());
+            Ok(s)
         })
         .await?;
+        // Hearth's own client and Valve reachable: keep the connection for
+        // the game's run.
+        if let (Some(_), Some(path), Some(conn)) = (&_session, link_path, conn) {
+            let game_info = crate::steamlink::Game { appid, steam_id: steam_id(paths)?, language: "english".into() };
+            let link = match crate::steamlink::start(&path, Arc::new(crate::steamlink::Live::new(conn.clone(), appid)), game_info) {
+                Ok(l) => Some(l),
+                Err(e) => {
+                    tracing::warn!("steamclient link at {}: {e}", path.display());
+                    None
+                }
+            };
+            let _ = announce_playing(&conn, steam_id(paths)?, Some(appid)).await;
+            live = Some((conn, appid, link));
+        }
     }
-    run_plan(paths, game, plan, events).await
+    let r = run_plan(paths, game, plan, events).await;
+    if let Some((conn, appid, link)) = live {
+        drop(link);
+        if let Ok(id) = steam_id(paths) {
+            let _ = announce_playing(&conn, id, None).await;
+        }
+        tracing::debug!(appid, "game ended; Steam told");
+    }
+    r
 }
 
 /// The ownership check first; only if it passes, and only when the launch
@@ -569,19 +613,48 @@ pub fn ownership_allows(cached: bool, live: Result<bool, String>) -> Result<(), 
 /// Valve's ownership check before a launch without the Steam client.
 /// Ok(true): Valve confirmed it just now; Ok(false): Valve could not be
 /// reached and the last library sync listed it (Steam's offline mode).
+/// Tells Valve the account is playing `appid` (`None`: nothing, when the
+/// game ended), as Steam's client does: the game, then the persona state the user chose in Steam (only if Steam
+/// saved one and it is not offline: an offline choice stays offline, and
+/// Valve then shows no game). Returns Valve's answer to the persona state
+/// (persona state, app shown), when one was sent and answered.
+pub async fn announce_playing(conn: &steam_vent::Connection, steam_id: u64, appid: Option<u32>) -> Option<(u32, u32)> {
+    let account = (steam_id & 0xffff_ffff) as u32;
+    let home = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    let saved = hearth_steam::local::find_steam_home(&home, None)
+        .and_then(|h| std::fs::read_to_string(hearth_steam::launch_options::localconfig_path(&h, account)).ok())
+        .and_then(|t| hearth_steam::library::saved_persona_state(&t, account));
+    if let Err(e) = hearth_steam::library::set_playing(conn, appid).await {
+        tracing::warn!(?appid, "telling Steam what is playing: {e}");
+        return None;
+    }
+    let state = saved.filter(|s| *s != 0)?;
+    match hearth_steam::library::set_persona(conn, state).await {
+        Ok(shown) => {
+            tracing::info!(?appid, state, ?shown, "Steam told what is playing (shown = persona state, app)");
+            shown
+        }
+        Err(e) => {
+            tracing::warn!("setting the Steam persona state: {e}");
+            None
+        }
+    }
+}
+
+/// The connection used for the check comes back when Valve answered.
 async fn ensure_owned(
     paths: &Paths,
     secrets: &Arc<dyn SecretStore>,
     game: &GameRow,
     appid: u32,
-) -> anyhow::Result<bool> {
-    let live = live_ownership(paths, secrets, appid).await;
+) -> anyhow::Result<(bool, Option<steam_vent::Connection>)> {
+    let (live, conn) = live_ownership(paths, secrets, appid).await;
     if let Err(e) = &live {
         tracing::debug!(appid, "live ownership check unavailable: {e}");
     }
     let online = matches!(live, Ok(true));
     ownership_allows(game.owned, live).map_err(|e| anyhow::anyhow!("{}: {e}", game.title))?;
-    Ok(online)
+    Ok((online, conn.filter(|_| online)))
 }
 
 /// What Hearth's steamclient may tell the game, once ownership was
@@ -610,6 +683,7 @@ pub fn hearth_session(allowed: Result<bool, String>, appid: u32, steam_id: u64, 
         install_dir: Some(c(dir)?),
         build_id: 0,
         online,
+        persona_name: None,
     })
 }
 
@@ -626,22 +700,23 @@ fn steam_id(paths: &Paths) -> anyhow::Result<u64> {
 }
 
 /// Asks Steam for the app's ownership ticket. `Err` means Steam could not
-/// answer; it is not proof of anything.
-async fn live_ownership(paths: &Paths, secrets: &Arc<dyn SecretStore>, appid: u32) -> Result<bool, String> {
-    let account = {
+/// answer; it is not proof of anything. The connection is returned too.
+async fn live_ownership(paths: &Paths, secrets: &Arc<dyn SecretStore>, appid: u32) -> (Result<bool, String>, Option<steam_vent::Connection>) {
+    let account = (|| {
         let db = Database::open(&paths.database_file()).map_err(|e| format!("database: {e}"))?;
-        db.accounts(ProviderId::Steam)
-            .map_err(|e| format!("database: {e}"))?
-            .into_iter()
-            .find(|a| a.state == AuthState::SignedIn)
-            .and_then(|a| a.display_name)
+        Ok::<_, String>(db.accounts(ProviderId::Steam).map_err(|e| format!("database: {e}"))?.into_iter().find(|a| a.state == AuthState::SignedIn).and_then(|a| a.display_name))
+    })();
+    let account = match account {
+        Ok(Some(a)) => a,
+        Ok(None) => return (Err("not signed in to Steam".into()), None),
+        Err(e) => return (Err(e), None),
     };
-    let Some(account) = account else { return Err("not signed in to Steam".into()) };
-    let conn = hearth_steam::SteamAuth::new(secrets.clone())
-        .session(&account)
-        .await
-        .map_err(|e| e.to_string())?;
-    hearth_steam::library::owns_now(&conn, appid).await.map_err(|e| e.to_string())
+    let conn = match hearth_steam::SteamAuth::new(secrets.clone()).session(&account).await {
+        Ok(c) => c,
+        Err(e) => return (Err(e.to_string()), None),
+    };
+    let owned = hearth_steam::library::owns_now(&conn, appid).await.map_err(|e| e.to_string());
+    (owned, Some(conn))
 }
 
 // ------------------------------------------------------------------ Steam

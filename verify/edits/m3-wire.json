@@ -1,0 +1,74 @@
+[
+ {
+  "file": "crates/hearth-steamclient/src/userstats.rs",
+  "find": "            '\\t' => o.push_str(\"\\\\t\"),",
+  "replace": "            '\\t' => o.push('\\t'),",
+  "why": "tab not escaped"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/userstats.rs",
+  "find": "                let v = u8::from_str_radix(&h, 16).ok().filter(|v| *v < 0x20 || *v == 0x7f)?;",
+  "replace": "                let v = u8::from_str_radix(&h, 16).ok()?;",
+  "why": "any \\x escape accepted"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/userstats.rs",
+  "find": "                    if t.stats.iter().any(|s| s.id == id || (!name.is_empty() && s.name == name)) {",
+  "replace": "                    if t.stats.iter().any(|s| s.id == id) {",
+  "why": "duplicate stat name accepted"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/userstats.rs",
+  "find": "                    let bit: u8 = bit.parse().ok().filter(|b| *b < 32)?;",
+  "replace": "                    let bit: u8 = bit.parse().ok()?;",
+  "why": "bit 32+ accepted"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/userstats.rs",
+  "find": "if !t.stats.iter().any(|s| s.id == stat && s.kind == Kind::Block) ||",
+  "replace": "if !t.stats.iter().any(|s| s.id == stat) ||",
+  "why": "achievement on a non-block stat"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/userstats.rs",
+  "find": "        ended.then_some((eresult, t))",
+  "replace": "        Some((eresult, t))",
+  "why": "unterminated block accepted"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/userstats.rs",
+  "find": "        self.stat(name, &[Kind::Int]).map(|s| s.value as i32)",
+  "replace": "        self.stat(name, &[Kind::Int]).map(|s| s.stored as i32)",
+  "why": "get shows Valve value not current"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/userstats.rs",
+  "find": "        self.stat_mut(name, &[Kind::Float]).map(|s| s.value = v.to_bits()).is_some()",
+  "replace": "        self.stat_mut(name, &[Kind::Float, Kind::AvgRate]).map(|s| s.value = v.to_bits()).is_some()",
+  "why": "avgrate settable"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/userstats.rs",
+  "find": "        if s.value & (1 << bit) == 0 {\n            s.value |= 1 << bit;\n            self.achs[i].unlock_time = now;\n        }",
+  "replace": "        s.value |= 1 << bit;\n        self.achs[i].unlock_time = now;",
+  "why": "relock time overwritten"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/userstats.rs",
+  "find": "        self.stats.iter().filter(|s| s.value != s.stored).map(|s| (s.id, s.value)).collect()",
+  "replace": "        self.stats.iter().map(|s| (s.id, s.value)).collect()",
+  "why": "unchanged stats sent"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/userstats.rs",
+  "find": "                s.stored = *v;\n                s.value = *v;",
+  "replace": "                s.stored = *v;",
+  "why": "revert ignored"
+ },
+ {
+  "file": "crates/hearth-steamclient/src/userstats.rs",
+  "find": "            b\"hidden\" => Some(if a.hidden { c\"1\" } else { c\"0\" }),",
+  "replace": "            b\"hidden\" => Some(c\"0\"),",
+  "why": "hidden never shown"
+ }
+]

@@ -1,0 +1,26 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --lib logged_on_and_persona_name
+# defect: crates/hearth-steamclient/src/interfaces.rs:316 edit: unconfirmed session logged on
+# exit: 101
+# digest: 29813396b2930ca9
+FAIL  m3-logged-on. a planted defect made the check fail at crates/hearth-steamclient/src/interfaces.rs:316: edit: unconfirmed session logged on (exit 101)
+running 1 test
+interfaces::tests::logged_on_and_persona_name --- FAILED
+
+failures:
+
+---- interfaces::tests::logged_on_and_persona_name stdout ----
+
+thread 'interfaces::tests::logged_on_and_persona_name' (462591) panicked at crates/hearth-steamclient/src/interfaces.rs:739:13:
+assertion `left == right` failed: Valve did not confirm this launch
+  left: 1
+ right: 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    interfaces::tests::logged_on_and_persona_name
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 33 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p hearth-steamclient --lib`

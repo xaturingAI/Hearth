@@ -1,0 +1,26 @@
+[
+ {
+  "file": "crates/providers/hearth-steam/src/library.rs",
+  "find": "        g.set_game_id(u64::from(appid));",
+  "replace": "        g.set_game_id(u64::from(appid) + 1);",
+  "why": "wrong game playing"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/library.rs",
+  "find": "    if let Some(appid) = appid {\n        let mut g = GamePlayed::new();",
+  "replace": "    if let Some(appid) = appid.or(Some(1)) {\n        let mut g = GamePlayed::new();",
+  "why": "stop still plays"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/library.rs",
+  "find": "    let key = format!(\"\\\"FriendStoreLocalPrefs_{account}\\\"\");",
+  "replace": "    let key = \"\\\"FriendStoreLocalPrefs_\".to_owned();",
+  "why": "other account choice read"
+ },
+ {
+  "file": "crates/providers/hearth-steam/src/library.rs",
+  "find": "    digits.parse().ok().filter(|s| *s <= 7 && *s != 5 && *s != 6)",
+  "replace": "    digits.parse().ok()",
+  "why": "invalid persona state used"
+ }
+]

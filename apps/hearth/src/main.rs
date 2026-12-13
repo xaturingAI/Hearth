@@ -27,6 +27,7 @@ mod nexus;
 mod nexus_cli;
 mod mods_cli;
 mod steam_cli;
+mod steamlink;
 mod steam_install;
 mod runners_cli;
 mod tricks;
@@ -307,6 +308,9 @@ enum SteamAction {
     Verify {
         game: String,
     },
+    /// Debug: tell Steam this account plays an app; print what Steam shows.
+    #[command(hide = true)]
+    Playing { appid: u32 },
 }
 
 fn main() -> anyhow::Result<()> {
@@ -337,6 +341,7 @@ fn main() -> anyhow::Result<()> {
                 SteamAction::Owns { appid } => steam_cli::owns(&ctx, appid),
                 SteamAction::Install { game, library } => steam_cli::install(&ctx, &game, library),
                 SteamAction::Verify { game } => steam_cli::install(&ctx, &game, None),
+                SteamAction::Playing { appid } => steam_cli::playing(&ctx, appid),
             }
         }
         Some(Command::Epic { action }) => {

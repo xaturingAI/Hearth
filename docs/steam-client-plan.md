@@ -213,3 +213,34 @@ the C++ ABI test; planted defects; a judge; live: *It gets so lonely here*
 with Steam closed receives its real stats (`UserStatsReceived_t` eResult 1),
 reads achievements, and Valve shows the account playing it. No test run
 forces an achievement unlock on the real account.
+
+## M3 result (2026-12-13)
+
+- Live link: Hearth serves `$XDG_RUNTIME_DIR/hearth-steamclient-<appid>.sock`
+  (0600, same-uid peers) while a game runs on its client, holding the
+  connection from the ownership check. `hello` reports a real probe (an
+  ownership-ticket request every 30 s).
+- Callbacks and API call results (`Steam_BGetCallback`, `FreeLastCallback`,
+  `GetAPICallResult`, `ISteamUtils` call methods) in Proton's Linux layouts,
+  checked by a C++ caller with Proton's own struct declarations.
+- ISteamUserStats (all versions): Valve's schema (binary KeyValues), values
+  and unlock times via `CMsgClientGetUserStats`; `StoreStats` sends only the
+  game's changes with Valve's crc (`CMsgClientStoreUserStats2`), read in the
+  worker so quick repeated stores never reuse a stale crc. 013+ games get
+  their stats fetched automatically, as Steam does.
+- BLoggedOn: Valve-confirmed session and live link only. GetPersonaName:
+  Valve's name (in the session), never null.
+- Presence: `ClientGamesPlayedWithDataBlob` with the game, then the persona
+  state the user saved in Steam (offline choice left alone). Valve's answer
+  confirmed playing <appid> at start and nothing at the end. Non-obvious:
+  Valve shows no game for an offline persona, and asking Valve for your own
+  persona with RequestFriendData always says offline.
+- Live (Steam client not used by the games): It gets so lonely here,
+  Bring Me that Shawarma (UserStats012), Dressmaker (013, persona name) got
+  their real stats (two real unlocked achievements with their times for
+  Lonely); a store of an unchanged value went to Valve and back (result 1).
+- Not yet: a live store of a *changed* value (changes the real profile;
+  needs the owner's OK), rich presence (no tested game calls it yet),
+  playing-session conflicts, the game language (english for now).
+- 100x: 9 new properties (m3-*); judge verdict "fine", answers in
+  `.100x/loops/steam-m3/answers.md`.

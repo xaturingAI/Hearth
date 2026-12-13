@@ -73,6 +73,26 @@ pub fn owns(ctx: &Context, appid: u32) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// `hearth steam playing <appid>`: tells Valve this account plays the app
+/// (with the persona state saved in Steam) and prints what Valve then
+/// shows. Debug for the presence part of Hearth's Steam client.
+pub fn playing(ctx: &Context, appid: u32) -> anyhow::Result<()> {
+    let a = current(ctx)?.ok_or_else(|| anyhow::anyhow!("no signed-in Steam account"))?;
+    let name = a.display_name.unwrap_or_default();
+    let auth = SteamAuth::new(ctx.secrets.clone());
+    let rt = tokio::runtime::Runtime::new()?;
+    let shown = rt.block_on(async move {
+        let conn = auth.session(&name).await?;
+        Ok::<_, anyhow::Error>(crate::launch::announce_playing(&conn, u64::from(conn.steam_id()), Some(appid)).await)
+    })?;
+    match shown {
+        Some((state, app)) if app != 0 => println!("Steam shows this account playing app {app} (persona state {state})"),
+        Some((state, _)) => println!("Steam shows no game (persona state {state}; 0 = offline hides games)"),
+        None => println!("Steam sent no persona update"),
+    }
+    Ok(())
+}
+
 /// `hearth steam install|verify <game>`: download without the Steam client.
 pub fn install(ctx: &Context, query: &str, library: Option<std::path::PathBuf>) -> anyhow::Result<()> {
     use crate::steam_install::{self, Event, Job};

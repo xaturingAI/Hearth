@@ -1,0 +1,27 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steam --lib stats::
+# defect: crates/providers/hearth-steam/src/stats.rs:126 edit: int32 read unsigned
+# exit: 101
+# digest: 2e6cb1a2adddd1f2
+FAIL  m3-schema. a planted defect made the check fail at crates/providers/hearth-steam/src/stats.rs:126: edit: int32 read unsigned (exit 101)
+running 4 tests
+... 3/4
+stats::tests::schema_parses_and_skips_unusable_entries --- FAILED
+
+failures:
+
+---- stats::tests::schema_parses_and_skips_unusable_entries stdout ----
+
+thread 'stats::tests::schema_parses_and_skips_unusable_entries' (428960) panicked at crates/providers/hearth-steam/src/stats.rs:411:9:
+assertion `left == right` failed
+  left: Some(("n", Int(4294967291)))
+ right: Some(("n", Int(-5)))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    stats::tests::schema_parses_and_skips_unusable_entries
+
+test result: FAILED. 3 passed; 1 failed; 0 ignored; 0 measured; 25 filtered out; finished in 0.01s
+
+error: test failed, to rerun pass `-p hearth-steam --lib`

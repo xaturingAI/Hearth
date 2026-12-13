@@ -1,0 +1,27 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steamclient --lib userstats::
+# defect: crates/hearth-steamclient/src/userstats.rs:29 edit: tab not escaped
+# exit: 101
+# digest: a65a8e4281a77c53
+FAIL  m3-wire. a planted defect made the check fail at crates/hearth-steamclient/src/userstats.rs:29: edit: tab not escaped (exit 101)
+running 2 tests
+. 1/2
+userstats::tests::wire_round_trips_and_is_strict --- FAILED
+
+failures:
+
+---- userstats::tests::wire_round_trips_and_is_strict stdout ----
+
+thread 'userstats::tests::wire_round_trips_and_is_strict' (435695) panicked at crates/hearth-steamclient/src/userstats.rs:429:13:
+assertion `left == right` failed: "\t\n\r"
+  left: None
+ right: Some("\t\n\r")
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    userstats::tests::wire_round_trips_and_is_strict
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 32 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p hearth-steamclient --lib`

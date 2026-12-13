@@ -1,0 +1,19 @@
+$ cargo test -q -p hearth-steam --lib -- saved_persona games_played
+mutate m3-presence
+files crates/providers/hearth-steam/src/library.rs
+planted 4 edits from the list you wrote.
+killed    4. The check failed on a planted defect.
+survived  0. The check passed with the defect in place.
+invalid   0. The edit left code that does not parse, so it was not run.
+score     4 of 4 caught of the defects that ran, 100%.
+
+What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
+A count is about the defects planted and says nothing about the ones that were not.
+Edits are single and come from a fixed list, so a defect that needs two is not measured.
+The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
+
+every defect
+  killed    crates/providers/hearth-steam/src/library.rs:186  edit: wrong game playing. exit 101
+  killed    crates/providers/hearth-steam/src/library.rs:184  edit: stop still plays. exit 101
+  killed    crates/providers/hearth-steam/src/library.rs:122  edit: other account choice read. exit 101
+  killed    crates/providers/hearth-steam/src/library.rs:127  edit: invalid persona state used. exit 101

@@ -11,6 +11,7 @@ pub mod content;
 pub mod launch_options;
 pub mod library;
 pub mod local;
+pub mod stats;
 pub mod token;
 
 use hearth_core::auth::{CodeKind, LoginFlow, LoginInput};

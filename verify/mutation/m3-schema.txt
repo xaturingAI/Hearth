@@ -1,0 +1,26 @@
+$ cargo test -q -p hearth-steam --lib stats::
+mutate m3-schema
+files crates/providers/hearth-steam/src/stats.rs
+planted 11 edits from the list you wrote.
+killed    11. The check failed on a planted defect.
+survived  0. The check passed with the defect in place.
+invalid   0. The edit left code that does not parse, so it was not run.
+score     11 of 11 caught of the defects that ran, 100%.
+
+What this cannot show. A survivor is a defect the check did not notice, or an edit that changes nothing a person could see (an equivalent defect). Only a reader can tell which.
+A count is about the defects planted and says nothing about the ones that were not.
+Edits are single and come from a fixed list, so a defect that needs two is not measured.
+The automatic edits read JavaScript and TypeScript. --edits takes a list of edits for any other language.
+
+every defect
+  killed    crates/providers/hearth-steam/src/stats.rs:126  edit: int32 read unsigned. exit 101
+  killed    crates/providers/hearth-steam/src/stats.rs:111  edit: no depth limit. exit 101
+  killed    crates/providers/hearth-steam/src/stats.rs:118  edit: alternate end byte unknown. exit 101
+  killed    crates/providers/hearth-steam/src/stats.rs:150  edit: int and float swapped. exit 101
+  killed    crates/providers/hearth-steam/src/stats.rs:205  edit: bit 32+ accepted. exit 101
+  killed    crates/providers/hearth-steam/src/stats.rs:207  edit: duplicate achievement name kept. exit 101
+  killed    crates/providers/hearth-steam/src/stats.rs:69  edit: language ignored. exit 101
+  killed    crates/providers/hearth-steam/src/stats.rs:262  edit: another game answer accepted. exit 101
+  killed    crates/providers/hearth-steam/src/stats.rs:255  edit: stats of another account requested. exit 101
+  killed    crates/providers/hearth-steam/src/stats.rs:309  edit: store target not own account. exit 101
+  killed    crates/providers/hearth-steam/src/stats.rs:282  edit: unlock times inverted. exit 101

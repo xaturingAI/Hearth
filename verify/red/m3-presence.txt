@@ -1,0 +1,27 @@
+# made by 100x verify mutate
+# command: cargo test -q -p hearth-steam --lib -- saved_persona games_played
+# defect: crates/providers/hearth-steam/src/library.rs:186 edit: wrong game playing
+# exit: 101
+# digest: 9314e17c6658260f
+FAIL  m3-presence. a planted defect made the check fail at crates/providers/hearth-steam/src/library.rs:186: edit: wrong game playing (exit 101)
+running 2 tests
+. 1/2
+library::tests::games_played_names_only_this_app --- FAILED
+
+failures:
+
+---- library::tests::games_played_names_only_this_app stdout ----
+
+thread 'library::tests::games_played_names_only_this_app' (461036) panicked at crates/providers/hearth-steam/src/library.rs:315:9:
+assertion `left == right` failed
+  left: 2386251
+ right: 2386250
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    library::tests::games_played_names_only_this_app
+
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 27 filtered out; finished in 0.00s
+
+error: test failed, to rerun pass `-p hearth-steam --lib`

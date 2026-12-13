@@ -26,11 +26,15 @@
 //! into the bridge or the game (a test makes each one panic on purpose).
 
 #[rustfmt::skip]
+pub mod callbacks;
 pub mod generated;
 pub mod home;
 pub mod interfaces;
+pub mod link;
 pub mod session;
+pub mod stats_methods;
 pub mod stubs;
+pub mod userstats;
 
 use std::collections::HashSet;
 use std::ffi::{CStr, c_char, c_int, c_void};
@@ -270,38 +274,51 @@ pub unsafe extern "C" fn CreateInterface(version: *const c_char, return_code: *m
 }
 
 /// `bool Steam_BGetCallback(HSteamPipe, CallbackMsg_t *, HSteamCall *)`:
-/// none.
+/// the front callback (see [`callbacks`]).
+///
+/// # Safety
+/// `msg` is null or points at a writable `CallbackMsg_t`.
 #[unsafe(no_mangle)]
-pub extern "C" fn Steam_BGetCallback(_pipe: i32, _msg: *mut c_void, _call: *mut i32) -> bool {
+pub unsafe extern "C" fn Steam_BGetCallback(_pipe: i32, msg: *mut c_void, _call: *mut i32) -> bool {
     guard(false, || {
         test_panic_point();
-        false
+        // SAFETY: the bridge passes its `CallbackMsg_t` (u64 layout) or null.
+        let got = unsafe { callbacks::get(msg.cast()) };
+        if got {
+            // SAFETY: just filled.
+            let id = unsafe { (*msg.cast::<callbacks::CallbackMsg>()).i_callback };
+            record("Callback", Some(&id.to_string()));
+        }
+        got
     })
 }
 
-/// `bool Steam_FreeLastCallback(HSteamPipe)`: nothing to free.
+/// `bool Steam_FreeLastCallback(HSteamPipe)`: drops the callback last shown.
 #[unsafe(no_mangle)]
 pub extern "C" fn Steam_FreeLastCallback(_pipe: i32) -> bool {
     guard(false, || {
         test_panic_point();
-        false
+        callbacks::free_last()
     })
 }
 
 /// `bool Steam_GetAPICallResult(HSteamPipe, SteamAPICall_t, void *, int,
-/// int, bool *failed)`: no results; `failed` set (to 1) when given.
+/// int, bool *failed)`: a finished call's result (see [`callbacks`]);
+/// `failed` is set to 1 first, so a panic still reports failure.
 ///
 /// # Safety
-/// `failed` is null or points at one writable byte.
+/// `buf` is null or has `size` writable bytes; `failed` is null or points
+/// at one writable byte.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn Steam_GetAPICallResult(_pipe: i32, _call: u64, _buf: *mut c_void, _size: c_int, _expected: c_int, failed: *mut u8) -> bool {
+pub unsafe extern "C" fn Steam_GetAPICallResult(_pipe: i32, call: u64, buf: *mut c_void, size: c_int, expected: c_int, failed: *mut u8) -> bool {
     if !failed.is_null() {
         // SAFETY: non-null `failed` points at a byte the caller owns.
         unsafe { *failed = 1 };
     }
     guard(false, || {
         test_panic_point();
-        false
+        // SAFETY: the caller's buffer of `size` bytes and its `failed` byte.
+        unsafe { callbacks::result(call, buf, size, expected, failed) }
     })
 }
 
@@ -357,9 +374,14 @@ pub(crate) fn with_log<T>(f: impl FnOnce(&std::path::Path) -> T) -> T {
     }
     *session::TEST_SESSION.lock().unwrap() = None;
     stubs::reset_logged();
+    callbacks::reset();
+    stats_methods::reset();
+    *link::TEST_LINK.lock().unwrap() = None;
     let r = f(&log);
     *TEST_LOG.lock().unwrap() = None;
     *session::TEST_SESSION.lock().unwrap() = None;
+    callbacks::reset();
+    stats_methods::reset();
     r
 }
 
@@ -393,7 +415,8 @@ mod tests {
             // SAFETY: null buffer is never written; failed is writable.
             assert!(!unsafe { Steam_GetAPICallResult(1, 2, std::ptr::null_mut(), 0, 0, &mut failed) });
             assert_eq!(failed, 1);
-            assert!(!Steam_BGetCallback(1, std::ptr::null_mut(), std::ptr::null_mut()));
+            // SAFETY: null message is never written.
+            assert!(!unsafe { Steam_BGetCallback(1, std::ptr::null_mut(), std::ptr::null_mut()) });
             assert!(!Steam_FreeLastCallback(1));
             // SAFETY: valid C strings.
             assert!(!unsafe { Steam_IsKnownInterface(names[0].as_ptr()) });
@@ -442,7 +465,11 @@ mod tests {
                 // SAFETY: valid C string; writable out parameters.
                 assert!(unsafe { CreateInterface(name.as_ptr(), &mut rc) }.is_null());
                 assert_eq!(rc, IFACE_FAILED);
-                assert!(!Steam_BGetCallback(1, std::ptr::null_mut(), std::ptr::null_mut()));
+                // A queued callback is not handed out by a panicking body.
+                callbacks::post(1101, vec![0; 24]);
+                let mut m = callbacks::CallbackMsg { h_steam_user: 0, i_callback: 0, pub_param: std::ptr::null_mut(), cub_param: 0, pad: [0; 4] };
+                // SAFETY: valid message struct.
+                assert!(!unsafe { Steam_BGetCallback(1, (&raw mut m).cast(), std::ptr::null_mut()) });
                 assert!(!Steam_FreeLastCallback(1));
                 let mut failed: u8 = 0;
                 assert!(!unsafe { Steam_GetAPICallResult(1, 2, std::ptr::null_mut(), 0, 0, &mut failed) });
