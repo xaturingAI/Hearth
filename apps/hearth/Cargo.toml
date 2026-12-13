@@ -21,10 +21,11 @@ hearth-runners = { version = "0.1.0", path = "../../crates/hearth-runners" }
 hearth-secrets = { version = "0.1.0", path = "../../crates/hearth-secrets", features = ["keyring"] }
 hearth-steam = { version = "0.1.0", path = "../../crates/providers/hearth-steam" }
 hearth-steamclient = { version = "0.1.0", path = "../../crates/hearth-steamclient" }
-iced = { version = "0.14", features = ["tokio", "qr_code", "image-without-codecs"] }
+iced = { version = "0.14", features = ["tokio", "qr_code", "canvas", "advanced", "image-without-codecs"] }
 # image::allocate (pre-loading pictures) is only re-exported by iced with its
 # "image" feature, which would pull in every codec; same crate, already locked.
 iced_runtime = "0.14"
+tiny-skia = { version = "0.11.4", default-features = false, features = ["std", "simd"] }
 image = { version = "0.25", default-features = false, features = ["png"] }
 libc = "0.2"
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }

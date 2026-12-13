@@ -1,0 +1,1139 @@
+//! The console Settings screen, "Hearth Runes" (spec: the `hearth-runes`
+//! skill, docs/hearth-runes-build-prompt.md).
+//!
+//! Two views: the Circle (ten rune stones around a glowing hearth) and the
+//! Grimoire (one spellbook page of settings rows per rune). Everything is
+//! drawn on one canvas in 1280×720 design units, scaled to the window
+//! (`console_runes_draw.rs`); glows are cached sprites
+//! (`console_runes_art.rs`).
+//!
+//! Rows tell the truth: each row is bound to a key of Hearth's config (or
+//! to live state, read-only), or it is a visible `TODO(settings): <key>`
+//! stub. What a row shows is read from the config every frame, and a change
+//! is written to the config and saved at once; the binding logic below is
+//! plain functions over `Config` so it is tested without a window.
+
+use super::super::{App, Message};
+use super::{Action, Focus, Msg as ConsoleMsg};
+use hearth_core::Config;
+use hearth_theme::{GlowStrength, Rgba};
+use iced::Task;
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::LazyLock;
+use std::time::{Duration, Instant};
+
+#[path = "console_runes_art.rs"]
+pub mod art;
+#[path = "console_runes_draw.rs"]
+mod draw;
+
+pub use draw::view;
+
+/// What a row looks like.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    /// Text ending in ›; A opens a picker page (or does the action).
+    Value,
+    Toggle,
+    Slider,
+    Swatches,
+}
+
+/// What a row is bound to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Bind {
+    /// `[console] screens`: mirror / extend / single.
+    Screens,
+    /// `[console] main_screen`.
+    MainScreen,
+    /// `[ui] scale`.
+    Scale,
+    /// Live: controllers connected now (read-only).
+    Pads,
+    /// `scan_roots` (read-only here; edited in Desktop mode).
+    ScanFolders,
+    /// `[runners] default`.
+    DefaultRunner,
+    /// Live: the Steam sign-in (read-only here).
+    Steam,
+    /// Live: the Epic sign-in (read-only here).
+    Epic,
+    /// `[epic] install_root` (read-only here).
+    InstallTo,
+    /// `[runes] glow`.
+    Glow,
+    /// `[runes] glow_strength`.
+    GlowStrength,
+    /// `[runes] flicker`.
+    Flicker,
+    /// `[runes] ink`.
+    Ink,
+    /// `[console] theme`.
+    Backdrop,
+    /// `[console] compositor`.
+    Compositor,
+    /// Live: whether the login-screen entry is installed (read-only).
+    LoginSession,
+    /// Action: leave for the desktop.
+    ReturnToDesktop,
+    /// Action: quit Hearth (asks first).
+    Quit,
+    /// Not built yet: shown as `TODO(settings): <key>`.
+    Todo(&'static str),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct RowDef {
+    pub label: &'static str,
+    pub kind: Kind,
+    pub bind: Bind,
+}
+
+const fn r(label: &'static str, kind: Kind, bind: Bind) -> RowDef {
+    RowDef { label, kind, bind }
+}
+
+/// One rune: a settings page.
+pub struct Rune {
+    pub name: &'static str,
+    pub summary: &'static str,
+    pub flavor: &'static str,
+    /// SVG path on a 40×40 grid (original glyphs, see the spec).
+    pub path: &'static str,
+    pub rows: &'static [RowDef],
+}
+
+use Bind::*;
+use Kind::*;
+
+pub const RUNES: [Rune; 10] = [
+    Rune {
+        name: "Display",
+        summary: "Screens, scaling, two-display layout",
+        flavor: "How the shell meets your screens: which one holds the console, and how large everything reads from the couch.",
+        path: "M20 4 L32 20 L20 36 L8 20 Z M20 4 V36",
+        rows: &[
+            r("Display layout", Value, Screens),
+            r("Console shows on", Value, MainScreen),
+            r("Interface scale", Value, Scale),
+            r("Refresh rate", Value, Todo("display.refresh_rate")),
+            r("HDR", Toggle, Todo("display.hdr")),
+            r("Night warmth", Value, Todo("display.night_warmth")),
+        ],
+    },
+    Rune {
+        name: "Audio",
+        summary: "Output device, UI sounds, music",
+        flavor: "The crackle of the fire and the click of each rune. Turn the hearth up, or let it burn quietly.",
+        path: "M12 6 V34 M12 12 L28 6 M12 20 L28 14 M28 6 V26",
+        rows: &[
+            r("Output device", Value, Todo("audio.output")),
+            r("Interface sounds", Toggle, Todo("audio.ui_sounds")),
+            r("Sound pack", Value, Todo("audio.sound_pack")),
+            r("Background music", Toggle, Todo("audio.music")),
+            r("Master volume", Slider, Todo("audio.volume")),
+        ],
+    },
+    Rune {
+        name: "Controllers",
+        summary: "Pads, mappings, glyphs, rumble",
+        flavor: "Every pad that finds its way to the fire. Teach Hearth its buttons, and choose which symbols it wears.",
+        path: "M8 12 L20 28 L32 12 M20 28 V36 M14 5 H26",
+        rows: &[
+            r("Connected pads", Value, Pads),
+            r("Button glyphs", Value, Todo("controllers.glyphs")),
+            r("Remap buttons", Value, Todo("controllers.remap")),
+            r("Rumble", Toggle, Todo("controllers.rumble")),
+            r("Stick sensitivity", Slider, Todo("controllers.stick_sensitivity")),
+            r("Controller test", Value, Todo("controllers.test")),
+        ],
+    },
+    Rune {
+        name: "Library",
+        summary: "Drives, folders, sorting, collections",
+        flavor: "Where your games and apps live, across every drive, and how the shelves are kept in order.",
+        path: "M10 6 V34 M30 6 V34 M10 20 H30 M14 6 H26",
+        rows: &[
+            r("Library drives", Value, Todo("library.drives")),
+            r("Scan folders", Value, ScanFolders),
+            r("Sort by", Value, Todo("library.sort")),
+            r("Show apps and tools", Toggle, Todo("library.show_apps")),
+            r("Collections", Value, Todo("library.collections")),
+        ],
+    },
+    Rune {
+        name: "Runners",
+        summary: "Wine, Proton builds, prefixes, DXVK",
+        flavor: "The old magic that lets Windows games walk on BSD. Choose your Wine, and give each game a room of its own.",
+        path: "M20 4 V36 M8 12 L20 20 L32 12 M8 28 L20 20 L32 28",
+        rows: &[
+            r("Default runner", Value, DefaultRunner),
+            r("One prefix per game", Toggle, Todo("runners.prefix_per_game")),
+            r("DXVK", Value, Todo("runners.dxvk")),
+            r("Manage runners", Value, Todo("runners.manage")),
+            r("Winetricks", Value, Todo("runners.winetricks")),
+        ],
+    },
+    Rune {
+        name: "Accounts",
+        summary: "Steam, Epic and GOG sign-ins",
+        flavor: "The stores that know your name. Sign in once and their libraries join the shelves.",
+        path: "M20 4 V36 M20 10 L30 16 L20 22",
+        rows: &[
+            r("Steam", Value, Steam),
+            r("Epic Games", Value, Epic),
+            r("GOG", Value, Todo("accounts.gog")),
+            r("Sign out everywhere", Value, Todo("accounts.sign_out_all")),
+        ],
+    },
+    Rune {
+        name: "Network",
+        summary: "Downloads, bandwidth, offline mode",
+        flavor: "How gifts arrive at the door: download speed, where they land, and whether the door stays shut.",
+        path: "M6 20 H34 M20 6 V34 M10 10 L30 30",
+        rows: &[
+            r("Download limit", Value, Todo("network.download_limit")),
+            r("Install to", Value, InstallTo),
+            r("Offline mode", Toggle, Todo("network.offline")),
+            r("Check for updates", Value, Todo("network.check_updates")),
+        ],
+    },
+    Rune {
+        name: "Rice",
+        summary: "Colors, backdrops, runes, glow",
+        flavor: "Colors, backdrops, and the runes that mark each page. Change them here and the whole shell follows.",
+        path: "M20 4 L34 32 H6 Z M20 16 V26",
+        rows: &[
+            r("Rune glow", Toggle, Glow),
+            r("Glow strength", Slider, GlowStrength),
+            r("Candle flicker", Toggle, Flicker),
+            r("Ink color", Swatches, Ink),
+            r("Page-turn sound", Toggle, Todo("rice.page_turn_sound")),
+            r("Shell backdrop", Value, Backdrop),
+        ],
+    },
+    Rune {
+        name: "Session",
+        summary: "Desktop login, compositor, displays",
+        flavor: "What happens when you sit down: start at the fire, or at the desk, and how the compositor lays the room.",
+        path: "M8 8 L32 32 M32 8 L8 32 M20 4 V12 M20 28 V36",
+        rows: &[
+            r("Start in console mode", Toggle, Todo("session.start_in_console")),
+            r("Login session", Value, LoginSession),
+            r("Compositor", Value, Compositor),
+            r("Display arrangement", Value, Screens),
+            r("Autostart apps", Value, Todo("session.autostart")),
+        ],
+    },
+    Rune {
+        name: "Power",
+        summary: "Sleep, restart Hearth, quit",
+        flavor: "Bank the fire for the night, or let it go out.",
+        path: "M14 6 V34 M26 6 V34 M14 6 L26 34",
+        rows: &[
+            r("Sleep", Value, Todo("power.sleep")),
+            r("Restart Hearth", Value, Todo("power.restart_hearth")),
+            r("Return to desktop", Value, ReturnToDesktop),
+            r("Quit Hearth", Value, Quit),
+        ],
+    },
+];
+
+/// The ink colours offered on the Rice page.
+pub const INKS: [&str; 4] = ["#8a4316", "#2b1f15", "#2f5d57", "#5b2a4a"];
+
+/// Interface scales offered on the Display page.
+const SCALES: [f32; 7] = [0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 2.0];
+
+/// Parsed glyphs, in `RUNES` order.
+pub static GLYPHS: LazyLock<Vec<Vec<art::Seg>>> =
+    LazyLock::new(|| RUNES.iter().map(|r| art::parse_path(r.path).unwrap_or_default()).collect());
+
+/// Roman chapter numbers.
+pub const ROMAN: [&str; 10] = ["I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
+
+// ---------------------------------------------------------------------------
+// Binding: plain functions over the config and what Hearth knows right now.
+
+/// What Hearth knows right now, besides the config (read from `App`).
+#[derive(Debug, Clone, Default)]
+pub struct Env {
+    pub in_session: bool,
+    /// Screens connected (login session only).
+    pub screens: Vec<String>,
+    pub pads: Vec<String>,
+    pub steam: Option<String>,
+    pub epic: Option<String>,
+    /// Theme folders installed (besides "default").
+    pub themes: Vec<String>,
+    pub login_entry: bool,
+    /// The theme's defaults for the glow and ink rows.
+    pub theme_glow: bool,
+    pub theme_strength: Option<GlowStrength>,
+    pub theme_ink: String,
+    pub desktop: Option<String>,
+}
+
+/// What a row shows.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Shown {
+    /// A value that A changes (picker or action).
+    Value(String),
+    /// Live or read-only text (A does nothing).
+    Info(String),
+    Toggle(bool),
+    Slider { at: usize, of: usize, label: String },
+    Swatches { colors: Vec<String>, at: Option<usize> },
+    /// An action; A asks or does it.
+    Action(String),
+    Todo(&'static str),
+}
+
+/// What the screen must do after a change.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Effect {
+    /// Save the config.
+    Save,
+    /// Save, then reload the theme.
+    Theme,
+    /// Login session: try this screens layout (the session menu's 15 s
+    /// trial; saved only when kept).
+    TryScreens(crate::session::Screens),
+    TryMainScreen(String),
+    /// Ask first, then quit.
+    AskQuit,
+    /// Leave for the desktop (asks first).
+    AskDesktop,
+    None,
+}
+
+/// Effective glow: your choice, else the theme's; strength "off" is off.
+pub fn glow_on(cfg: &Config, env: &Env) -> bool {
+    cfg.runes.glow.unwrap_or(env.theme_glow) && strength(cfg, env) != GlowStrength::Off
+}
+
+pub fn strength(cfg: &Config, env: &Env) -> GlowStrength {
+    GlowStrength::parse(&cfg.runes.glow_strength).or(env.theme_strength).unwrap_or(GlowStrength::Warm)
+}
+
+pub fn flicker_on(cfg: &Config) -> bool {
+    cfg.runes.flicker.unwrap_or(true)
+}
+
+/// The page ink in use (your choice, else the theme's).
+pub fn ink(cfg: &Config, env: &Env) -> String {
+    if Rgba::parse(&cfg.runes.ink).is_ok() { cfg.runes.ink.clone() } else { env.theme_ink.clone() }
+}
+
+fn screens_label(s: &str) -> &'static str {
+    crate::session::Screens::parse(s).label()
+}
+
+fn scale_label(s: f32) -> String {
+    format!("{:.0} %", s * 100.0)
+}
+
+fn path_label(p: &std::path::Path) -> String {
+    let s = p.display().to_string();
+    match std::env::var("HOME") {
+        Ok(h) if !h.is_empty() && s.starts_with(&h) => format!("~{}", &s[h.len()..]),
+        _ => s,
+    }
+}
+
+pub fn shown(cfg: &Config, env: &Env, b: Bind) -> Shown {
+    match b {
+        Screens => Shown::Value(screens_label(&cfg.console.screens).to_owned()),
+        MainScreen => Shown::Value(if cfg.console.main_screen.is_empty() { "Automatic".into() } else { cfg.console.main_screen.clone() }),
+        Scale => Shown::Value(scale_label(cfg.ui.scale)),
+        Pads => Shown::Info(match env.pads.len() {
+            0 => "None connected".into(),
+            1 => env.pads[0].clone(),
+            n => format!("{n} pads"),
+        }),
+        ScanFolders => Shown::Info(match cfg.scan_roots.len() {
+            0 => "None (Desktop mode adds them)".into(),
+            1 => path_label(&cfg.scan_roots[0]),
+            n => format!("{n} folders"),
+        }),
+        DefaultRunner => Shown::Value(cfg.runners.default.as_deref().map_or("Automatic".into(), |p| p.file_name().map_or_else(|| path_label(p), |n| n.to_string_lossy().into_owned()))),
+        Steam => Shown::Info(env.steam.as_ref().map_or("Signed out".into(), |a| format!("Signed in as {a}"))),
+        Epic => Shown::Info(env.epic.as_ref().map_or("Signed out".into(), |a| format!("Signed in as {a}"))),
+        InstallTo => Shown::Info(format!("Epic: {}", cfg.epic.install_root.as_deref().map_or("~/Games/Epic".into(), path_label))),
+        Glow => Shown::Toggle(glow_on(cfg, env)),
+        GlowStrength => {
+            let s = strength(cfg, env);
+            let at = GlowStrength::ALL.iter().position(|x| *x == s).unwrap_or(2);
+            let mut label = s.name().to_owned();
+            label[..1].make_ascii_uppercase();
+            Shown::Slider { at, of: GlowStrength::ALL.len(), label }
+        }
+        Flicker => Shown::Toggle(flicker_on(cfg)),
+        Ink => {
+            let now = ink(cfg, env);
+            Shown::Swatches { colors: INKS.iter().map(|s| s.to_string()).collect(), at: INKS.iter().position(|s| s.eq_ignore_ascii_case(&now)) }
+        }
+        Backdrop => Shown::Value(cfg.console.theme.clone()),
+        Compositor => Shown::Value(compositor_label(&cfg.console.compositor).to_owned()),
+        LoginSession => Shown::Info(if env.login_entry { "Installed".into() } else { "Not installed".into() }),
+        ReturnToDesktop => Shown::Action(match (&env.desktop, env.in_session) {
+            (Some(d), true) => format!("Switch to {d}"),
+            (None, true) => "Choose a desktop".into(),
+            (_, false) => "Desktop window".into(),
+        }),
+        Quit => Shown::Action(if env.in_session { "Log out".into() } else { "Quit".into() }),
+        Todo(k) => Shown::Todo(k),
+    }
+}
+
+const COMPOSITORS: [(&str, &str); 4] = [("auto", "Automatic"), ("hyprland", "Hyprland"), ("cage", "Cage"), ("gamescope", "gamescope")];
+
+fn compositor_label(v: &str) -> &'static str {
+    COMPOSITORS.iter().find(|(k, _)| *k == v).map_or("Automatic", |(_, l)| l)
+}
+
+/// Choices of a picker row: (label, value).
+pub fn options(cfg: &Config, env: &Env, b: Bind) -> Vec<(String, String)> {
+    use crate::session::Screens as S;
+    match b {
+        Screens => [S::Mirror, S::Extend, S::Single].iter().map(|s| (s.label().to_owned(), s.config().to_owned())).collect(),
+        MainScreen => {
+            let mut v = vec![("Automatic (an external screen first)".to_owned(), String::new())];
+            let mut names = env.screens.clone();
+            if !cfg.console.main_screen.is_empty() && !names.contains(&cfg.console.main_screen) {
+                names.push(cfg.console.main_screen.clone());
+            }
+            v.extend(names.into_iter().map(|n| (n.clone(), n)));
+            v
+        }
+        Scale => SCALES.iter().map(|s| (scale_label(*s), s.to_string())).collect(),
+        DefaultRunner => {
+            let mut v = vec![("Automatic".to_owned(), String::new())];
+            let mut paths = cfg.runners.custom.clone();
+            if let Some(d) = &cfg.runners.default
+                && !paths.contains(d)
+            {
+                paths.push(d.clone());
+            }
+            v.extend(paths.iter().map(|p| (path_label(p), p.display().to_string())));
+            v
+        }
+        Backdrop => {
+            let mut names = vec![hearth_theme::DEFAULT_NAME.to_owned()];
+            names.extend(env.themes.iter().filter(|t| t.as_str() != hearth_theme::DEFAULT_NAME).cloned());
+            names.into_iter().map(|n| (n.clone(), n)).collect()
+        }
+        Compositor => COMPOSITORS.iter().map(|(k, l)| (l.to_string(), k.to_string())).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// The value a picker row holds now (to mark it).
+pub fn current(cfg: &Config, b: Bind) -> String {
+    match b {
+        Screens => crate::session::Screens::parse(&cfg.console.screens).config().to_owned(),
+        MainScreen => cfg.console.main_screen.clone(),
+        Scale => SCALES.iter().min_by(|a, b| (*a - cfg.ui.scale).abs().total_cmp(&(*b - cfg.ui.scale).abs())).map(|s| s.to_string()).unwrap_or_default(),
+        DefaultRunner => cfg.runners.default.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
+        Backdrop => cfg.console.theme.clone(),
+        Compositor => cfg.console.compositor.clone(),
+        _ => String::new(),
+    }
+}
+
+/// Sets a picker row to `value` (one of its `options`).
+pub fn set(cfg: &mut Config, env: &Env, b: Bind, value: &str) -> Effect {
+    match b {
+        Screens => {
+            let s = crate::session::Screens::parse(value);
+            if env.in_session {
+                return Effect::TryScreens(s);
+            }
+            cfg.console.screens = s.config().to_owned();
+        }
+        MainScreen => {
+            if env.in_session {
+                return Effect::TryMainScreen(value.to_owned());
+            }
+            cfg.console.main_screen = value.to_owned();
+        }
+        Scale => match value.parse::<f32>() {
+            Ok(v) if (0.5..=3.0).contains(&v) => cfg.ui.scale = v,
+            _ => return Effect::None,
+        },
+        DefaultRunner => cfg.runners.default = Some(PathBuf::from(value)).filter(|p| !p.as_os_str().is_empty()),
+        Backdrop => {
+            cfg.console.theme = value.to_owned();
+            return Effect::Theme;
+        }
+        Compositor => {
+            if !COMPOSITORS.iter().any(|(k, _)| *k == value) {
+                return Effect::None;
+            }
+            cfg.console.compositor = value.to_owned();
+        }
+        _ => return Effect::None,
+    }
+    Effect::Save
+}
+
+/// Left (-1) / right (+1) / A (0: flip or next) on a toggle, slider or
+/// swatch row. None: the row does not adjust this way.
+pub fn adjust(cfg: &mut Config, env: &Env, b: Bind, dir: i32) -> Option<Effect> {
+    match b {
+        Glow => {
+            let on = glow_on(cfg, env);
+            let want = match dir {
+                0 => !on,
+                d => d > 0,
+            };
+            if want == on {
+                return Some(Effect::None);
+            }
+            cfg.runes.glow = Some(want);
+            // Turning glow on with the strength at "off" would show nothing.
+            if want && strength(cfg, env) == GlowStrength::Off {
+                cfg.runes.glow_strength = GlowStrength::Warm.name().into();
+            }
+        }
+        GlowStrength => {
+            let all = GlowStrength::ALL;
+            let at = all.iter().position(|x| *x == strength(cfg, env)).unwrap_or(2) as i32;
+            let next = match dir {
+                0 => (at + 1) % all.len() as i32,
+                d => (at + d).clamp(0, all.len() as i32 - 1),
+            };
+            if next == at {
+                return Some(Effect::None);
+            }
+            cfg.runes.glow_strength = all[next as usize].name().into();
+            if all[next as usize] != hearth_theme::GlowStrength::Off {
+                cfg.runes.glow = Some(true);
+            }
+        }
+        Flicker => {
+            let on = flicker_on(cfg);
+            let want = if dir == 0 { !on } else { dir > 0 };
+            if want == on {
+                return Some(Effect::None);
+            }
+            cfg.runes.flicker = Some(want);
+        }
+        Ink => {
+            let now = ink(cfg, env);
+            let at = INKS.iter().position(|s| s.eq_ignore_ascii_case(&now)).map_or(-1, |i| i as i32);
+            let n = INKS.len() as i32;
+            let next = match dir {
+                0 => (at + 1).rem_euclid(n),
+                d => (at + d).rem_euclid(n),
+            };
+            cfg.runes.ink = INKS[next as usize].into();
+        }
+        _ => return None,
+    }
+    Some(Effect::Save)
+}
+
+/// The Y button / pill: glow on or off.
+pub fn toggle_glow(cfg: &mut Config, env: &Env) -> Effect {
+    adjust(cfg, env, Glow, 0).unwrap_or(Effect::None)
+}
+
+// ---------------------------------------------------------------------------
+// Screen state.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    Circle,
+    Book,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Trans {
+    /// The book opens (from the circle).
+    Open,
+    /// Back to the circle.
+    Close,
+    /// LB/RB or the rail: the page contents cross-fade.
+    Turn,
+}
+
+/// A question on a small parchment card (A confirms, B cancels).
+#[derive(Debug, Clone)]
+pub struct Confirm {
+    pub title: String,
+    pub body: String,
+    pub yes: String,
+    pub then: Message,
+}
+
+/// Where a mouse click landed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Hit {
+    Stone(usize),
+    Hub,
+    Row(usize),
+    Rail(usize),
+    Option(usize),
+    BackButton,
+    GlowPill,
+    ConfirmYes,
+    ConfirmNo,
+}
+
+#[derive(Debug, Clone)]
+pub enum Msg {
+    Click(Hit),
+}
+
+/// Cached pictures, keyed by what they show (colour, size in pixels).
+#[derive(Default)]
+pub struct Sprites {
+    pub map: HashMap<String, (iced::widget::image::Handle, f32)>,
+}
+
+impl Sprites {
+    /// The cached sprite for `key`, made by `make` the first time. The
+    /// extra number is the sprite's padding/half size in pixels.
+    pub fn get(&mut self, key: String, make: impl FnOnce() -> (art::Sprite, f32)) -> (iced::widget::image::Handle, f32) {
+        if self.map.len() > 400 {
+            // Old sizes and colours after resizes and theme edits.
+            self.map.clear();
+        }
+        self.map
+            .entry(key)
+            .or_insert_with(|| {
+                let (s, extra) = make();
+                (iced::widget::image::Handle::from_rgba(s.width, s.height, s.rgba), extra)
+            })
+            .clone()
+    }
+}
+
+pub struct Runes {
+    pub view: View,
+    /// The focused rune (circle) / the open page (book).
+    pub focus: usize,
+    /// The focused row on the page.
+    pub row: usize,
+    /// Focus is on the rune rail (book).
+    pub rail: bool,
+    /// A picker page is open for this row: (row, focused option).
+    pub picker: Option<(usize, usize)>,
+    pub confirm: Option<Confirm>,
+    /// Start of the breathing/ember clock.
+    pub born: Instant,
+    pub trans: Option<(Trans, Instant)>,
+    /// A short note under the rows ("Saved", why something did not work).
+    pub note: Option<String>,
+    pub sprites: RefCell<Sprites>,
+}
+
+impl Runes {
+    pub fn new() -> Runes {
+        Runes {
+            view: View::Circle,
+            focus: 0,
+            row: 0,
+            rail: false,
+            picker: None,
+            confirm: None,
+            born: Instant::now(),
+            trans: Some((Trans::Close, Instant::now())),
+            note: None,
+            sprites: RefCell::new(Sprites::default()),
+        }
+    }
+
+    /// Progress 0..1 of the running transition (None: none running).
+    pub fn progress(&self, reduce: bool) -> Option<(Trans, f32)> {
+        let (t, at) = self.trans?;
+        let len = transition_len(t, reduce);
+        let p = at.elapsed().as_secs_f32() / len.as_secs_f32();
+        (p < 1.0).then_some((t, p))
+    }
+}
+
+impl Default for Runes {
+    fn default() -> Self {
+        Runes::new()
+    }
+}
+
+/// 450 ms (page turns 250 ms); 150 ms when motion is reduced.
+pub fn transition_len(t: Trans, reduce: bool) -> Duration {
+    if reduce {
+        return Duration::from_millis(150);
+    }
+    match t {
+        Trans::Turn => Duration::from_millis(250),
+        _ => Duration::from_millis(450),
+    }
+}
+
+/// Moves `i` by `d` around a ring of `n`.
+pub fn ring_step(i: usize, n: usize, d: i32) -> usize {
+    if n == 0 {
+        return 0;
+    }
+    (i as i32 + d).rem_euclid(n as i32) as usize
+}
+
+/// What Hearth knows right now, for the rows.
+pub fn env(app: &App) -> Env {
+    let t = &app.theme.theme.runes;
+    let c = app.console.as_ref();
+    let themes = std::fs::read_dir(app.ctx.paths.data_dir.join("themes"))
+        .map(|d| {
+            let mut v: Vec<String> = d.flatten().filter(|e| e.path().join(hearth_theme::FILE).is_file()).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+            v.sort();
+            v
+        })
+        .unwrap_or_default();
+    let desktop = crate::session::desktops().into_iter().find(|d| d.id == app.ctx.config.console.desktop_session && d.switchable()).map(|d| d.name);
+    Env {
+        in_session: crate::session::in_session(),
+        screens: app.session_screens.clone(),
+        pads: c.map(|c| c.pads.iter().map(|p| p.1.clone()).collect()).unwrap_or_default(),
+        steam: super::super::steam::account_name(&app.steam),
+        epic: super::super::epic::account_name(&app.epic),
+        themes,
+        login_entry: std::path::Path::new("/usr/local/share/wayland-sessions/hearth.desktop").is_file(),
+        theme_glow: t.glow,
+        theme_strength: Some(t.glow_strength),
+        theme_ink: format!("#{:02x}{:02x}{:02x}", (t.page.ink_accent.r * 255.0).round() as u8, (t.page.ink_accent.g * 255.0).round() as u8, (t.page.ink_accent.b * 255.0).round() as u8),
+        desktop,
+    }
+}
+
+/// Motion is reduced: the console setting, or glow off (spec).
+pub fn reduce_motion(app: &App) -> bool {
+    app.ctx.config.console.reduce_motion || !glow_on(&app.ctx.config, &env_light(app))
+}
+
+/// The theme part of `Env` only (cheap; for every frame).
+pub fn env_light(app: &App) -> Env {
+    let t = &app.theme.theme.runes;
+    Env { theme_glow: t.glow, theme_strength: Some(t.glow_strength), ..Env::default() }
+}
+
+/// Needs frames: a transition runs, or the glow breathes / embers rise.
+pub fn animating(app: &App, r: &Runes) -> bool {
+    let reduce = reduce_motion(app);
+    r.progress(reduce).is_some() || !reduce
+}
+
+/// Opens Settings (quick menu, View/Select button, F10).
+pub fn open(app: &mut App) -> Task<Message> {
+    let Some(c) = app.console.as_mut() else { return Task::none() };
+    let mut r = c.runes.take().unwrap_or_default();
+    r.view = View::Circle;
+    r.picker = None;
+    r.confirm = None;
+    r.rail = false;
+    r.trans = Some((Trans::Close, Instant::now()));
+    c.runes = Some(r);
+    c.focus = Focus::Settings;
+    // The screens list, for "Console shows on".
+    if crate::session::in_session() {
+        return Task::perform(async { tokio::task::spawn_blocking(crate::session::screen_names).await.unwrap_or_default() }, |n| Message::Console(ConsoleMsg::ScreenNames(n)));
+    }
+    Task::none()
+}
+
+fn close(app: &mut App) {
+    if let Some(c) = app.console.as_mut() {
+        c.focus = Focus::Tiles;
+    }
+}
+
+fn with<R>(app: &mut App, f: impl FnOnce(&mut Runes) -> R) -> Option<R> {
+    app.console.as_mut().and_then(|c| c.runes.as_mut()).map(f)
+}
+
+/// Runs an effect of a row change: save, reload the theme, or hand a
+/// screens choice to the login session's trial.
+fn apply(app: &mut App, e: Effect) -> Task<Message> {
+    let saved = |app: &mut App| match app.ctx.save_config() {
+        Ok(()) => None,
+        Err(e) => Some(format!("Not saved: {e}")),
+    };
+    match e {
+        Effect::None => Task::none(),
+        Effect::Save => {
+            let note = saved(app);
+            with(app, |r| r.note = note);
+            Task::none()
+        }
+        Effect::Theme => {
+            let note = saved(app);
+            with(app, |r| r.note = note);
+            Task::done(Message::ThemeChanged)
+        }
+        Effect::TryScreens(s) => {
+            with(app, |r| r.note = Some("Trying the new screens. Keep them from the quick menu (Screens) within 15 s".into()));
+            Task::done(Message::Console(ConsoleMsg::SetScreens(s)))
+        }
+        Effect::TryMainScreen(n) => {
+            with(app, |r| r.note = Some("Trying the new screens. Keep them from the quick menu (Screens) within 15 s".into()));
+            Task::done(Message::Console(ConsoleMsg::SetMainScreen(n)))
+        }
+        Effect::AskQuit => {
+            let in_session = crate::session::in_session();
+            with(app, |r| {
+                r.confirm = Some(Confirm {
+                    title: if in_session { "Log out?".into() } else { "Quit Hearth?".into() },
+                    body: if in_session { "The fire goes out and you are back at the login screen.".into() } else { "The fire goes out. Downloads stop.".into() },
+                    yes: if in_session { "Log out".into() } else { "Quit".into() },
+                    then: Message::Exit,
+                })
+            });
+            Task::none()
+        }
+        Effect::AskDesktop => {
+            let env = env(app);
+            let then = match (env.in_session, &app.ctx.config.console.desktop_session) {
+                (true, d) if env.desktop.is_some() => Message::Console(ConsoleMsg::SwitchDesktop(d.clone())),
+                (true, _) => Message::Console(ConsoleMsg::SessionAsk(super::SessionAsk::ChooseDesktop)),
+                (false, _) => Message::Console(ConsoleMsg::ToDesktop),
+            };
+            let title = match (&env.desktop, env.in_session) {
+                (Some(d), true) => format!("Switch to {d}?"),
+                (None, true) => "Choose a desktop?".into(),
+                (_, false) => "Open the Desktop window?".into(),
+            };
+            with(app, |r| r.confirm = Some(Confirm { title, body: "Console mode closes; your games keep running.".into(), yes: "Go".into(), then }));
+            Task::none()
+        }
+    }
+}
+
+fn toggle_glow_now(app: &mut App) -> Task<Message> {
+    let env = env_light(app);
+    let e = toggle_glow(&mut app.ctx.config, &env);
+    apply(app, e)
+}
+
+fn turn_to(app: &mut App, page: usize) {
+    with(app, |r| {
+        if r.focus != page {
+            r.focus = page;
+            r.row = 0;
+            r.picker = None;
+            r.trans = Some((Trans::Turn, Instant::now()));
+        }
+    });
+}
+
+/// A / click on a row.
+fn activate(app: &mut App, row: usize) -> Task<Message> {
+    let Some(page) = app.console.as_ref().and_then(|c| c.runes.as_ref()).map(|r| r.focus) else { return Task::none() };
+    let Some(def) = RUNES[page].rows.get(row).copied() else { return Task::none() };
+    let env = env(app);
+    if let Some(e) = adjust(&mut app.ctx.config, &env, def.bind, 0) {
+        return apply(app, e);
+    }
+    match def.bind {
+        Quit => apply(app, Effect::AskQuit),
+        ReturnToDesktop => apply(app, Effect::AskDesktop),
+        b if !options(&app.ctx.config, &env, b).is_empty() => {
+            let opts = options(&app.ctx.config, &env, b);
+            let now = current(&app.ctx.config, b);
+            let at = opts.iter().position(|o| o.1 == now).unwrap_or(0);
+            with(app, |r| r.picker = Some((row, at)));
+            Task::none()
+        }
+        Todo(k) => {
+            with(app, |r| r.note = Some(format!("Not built yet (TODO(settings): {k})")));
+            Task::none()
+        }
+        Steam | Epic | ScanFolders | InstallTo => {
+            with(app, |r| r.note = Some("Change this in Desktop mode for now".into()));
+            Task::none()
+        }
+        _ => Task::none(),
+    }
+}
+
+fn pick(app: &mut App, row: usize, at: usize) -> Task<Message> {
+    let Some(page) = app.console.as_ref().and_then(|c| c.runes.as_ref()).map(|r| r.focus) else { return Task::none() };
+    let Some(def) = RUNES[page].rows.get(row).copied() else { return Task::none() };
+    let env = env(app);
+    let Some((_, value)) = options(&app.ctx.config, &env, def.bind).into_iter().nth(at) else { return Task::none() };
+    let e = set(&mut app.ctx.config, &env, def.bind, &value);
+    with(app, |r| r.picker = None);
+    apply(app, e)
+}
+
+/// Controller / keyboard input while Settings is open.
+pub fn act(app: &mut App, a: Action) -> Task<Message> {
+    let Some(r) = app.console.as_ref().and_then(|c| c.runes.as_ref()) else { return Task::none() };
+    if r.confirm.is_some() {
+        return match a {
+            Action::Confirm => {
+                let then = with(app, |r| r.confirm.take().map(|c| c.then)).flatten();
+                then.map_or_else(Task::none, Task::done)
+            }
+            Action::Back => {
+                with(app, |r| r.confirm = None);
+                Task::none()
+            }
+            _ => Task::none(),
+        };
+    }
+    if a == Action::Library {
+        // Y / Triangle: glow on or off, anywhere in Settings.
+        return toggle_glow_now(app);
+    }
+    let (view, focus, row, rail, picker) = (r.view, r.focus, r.row, r.rail, r.picker);
+    let n_rows = RUNES[focus].rows.len();
+    match view {
+        View::Circle => match a {
+            Action::Left | Action::Up | Action::PageLeft => {
+                with(app, |r| r.focus = ring_step(focus, RUNES.len(), -1));
+            }
+            Action::Right | Action::Down | Action::PageRight => {
+                with(app, |r| r.focus = ring_step(focus, RUNES.len(), 1));
+            }
+            Action::Confirm => {
+                with(app, |r| {
+                    r.view = View::Book;
+                    r.row = 0;
+                    r.rail = false;
+                    r.note = None;
+                    r.trans = Some((Trans::Open, Instant::now()));
+                });
+            }
+            Action::Back => close(app),
+            _ => {}
+        },
+        View::Book => {
+            if let Some((prow, at)) = picker {
+                let n = RUNES[focus].rows.get(prow).map_or(0, |d| options(&app.ctx.config, &env(app), d.bind).len());
+                match a {
+                    Action::Up => {
+                        with(app, |r| r.picker = Some((prow, at.saturating_sub(1))));
+                    }
+                    Action::Down => {
+                        with(app, |r| r.picker = Some((prow, (at + 1).min(n.saturating_sub(1)))));
+                    }
+                    Action::Confirm => return pick(app, prow, at),
+                    Action::Back | Action::Left => {
+                        with(app, |r| r.picker = None);
+                    }
+                    _ => {}
+                }
+                return Task::none();
+            }
+            match a {
+                Action::PageLeft => turn_to(app, ring_step(focus, RUNES.len(), -1)),
+                Action::PageRight => turn_to(app, ring_step(focus, RUNES.len(), 1)),
+                Action::Back => {
+                    with(app, |r| {
+                        r.view = View::Circle;
+                        r.rail = false;
+                        r.note = None;
+                        r.trans = Some((Trans::Close, Instant::now()));
+                    });
+                }
+                _ if rail => match a {
+                    Action::Up => turn_to(app, ring_step(focus, RUNES.len(), -1)),
+                    Action::Down => turn_to(app, ring_step(focus, RUNES.len(), 1)),
+                    Action::Right | Action::Confirm => {
+                        with(app, |r| r.rail = false);
+                    }
+                    _ => {}
+                },
+                Action::Up => {
+                    with(app, |r| r.row = row.saturating_sub(1));
+                }
+                Action::Down => {
+                    with(app, |r| r.row = (row + 1).min(n_rows.saturating_sub(1)));
+                }
+                Action::Left | Action::Right => {
+                    let dir = if a == Action::Left { -1 } else { 1 };
+                    let bind = RUNES[focus].rows[row.min(n_rows - 1)].bind;
+                    let env = env(app);
+                    match adjust(&mut app.ctx.config, &env, bind, dir) {
+                        Some(e) => return apply(app, e),
+                        None if a == Action::Left => {
+                            with(app, |r| r.rail = true);
+                        }
+                        None => {}
+                    }
+                }
+                Action::Confirm => return activate(app, row),
+                _ => {}
+            }
+        }
+    }
+    Task::none()
+}
+
+/// Mouse clicks on the canvas.
+pub fn update(app: &mut App, m: Msg) -> Task<Message> {
+    let Msg::Click(hit) = m;
+    let Some(r) = app.console.as_ref().and_then(|c| c.runes.as_ref()) else { return Task::none() };
+    let (focus, picker, confirm) = (r.focus, r.picker, r.confirm.is_some());
+    match hit {
+        Hit::ConfirmYes => act(app, Action::Confirm),
+        Hit::ConfirmNo => act(app, Action::Back),
+        _ if confirm => Task::none(),
+        Hit::GlowPill => toggle_glow_now(app),
+        Hit::Stone(i) if i == focus => act(app, Action::Confirm),
+        Hit::Stone(i) => {
+            with(app, |r| r.focus = i);
+            Task::none()
+        }
+        Hit::Hub => act(app, Action::Confirm),
+        Hit::BackButton => act(app, Action::Back),
+        Hit::Rail(i) => {
+            turn_to(app, i);
+            with(app, |r| r.rail = false);
+            Task::none()
+        }
+        Hit::Row(i) => {
+            with(app, |r| {
+                r.row = i;
+                r.rail = false;
+            });
+            activate(app, i)
+        }
+        Hit::Option(i) => match picker {
+            Some((row, _)) => pick(app, row, i),
+            None => Task::none(),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn env() -> Env {
+        Env { theme_glow: true, theme_strength: Some(GlowStrength::Warm), theme_ink: "#8a4316".into(), ..Env::default() }
+    }
+
+    #[test]
+    fn ten_runes_with_valid_glyphs() {
+        assert_eq!(RUNES.len(), 10);
+        for (rune, g) in RUNES.iter().zip(GLYPHS.iter()) {
+            assert!(!g.is_empty(), "{} glyph parses", rune.name);
+            assert!(!rune.rows.is_empty() && rune.rows.len() <= 6, "{} rows fit the page", rune.name);
+        }
+        assert_eq!(RUNES[0].name, "Display");
+        assert_eq!(RUNES[7].name, "Rice");
+    }
+
+    #[test]
+    fn ring_wraps_both_ways() {
+        assert_eq!(ring_step(0, 10, -1), 9);
+        assert_eq!(ring_step(9, 10, 1), 0);
+        assert_eq!(ring_step(3, 10, 1), 4);
+        assert_eq!(ring_step(0, 0, 1), 0);
+    }
+
+    /// Every bound row shows what the config holds, and every choice it
+    /// offers, once made, is what the config holds and what the row shows.
+    #[test]
+    fn rows_show_and_save_the_config() {
+        let env = env();
+        for rune in &RUNES {
+            for def in rune.rows {
+                let mut cfg = Config::default();
+                let opts = options(&cfg, &env, def.bind);
+                for (label, value) in &opts {
+                    let e = set(&mut cfg, &env, def.bind, value);
+                    assert_eq!(e, if def.bind == Backdrop { Effect::Theme } else { Effect::Save }, "{} {label}", def.label);
+                    assert_eq!(&current(&cfg, def.bind), value, "{} {label}: config holds the choice", def.label);
+                    // The text shown is the choice's (picker labels may be longer).
+                    if let Shown::Value(v) = shown(&cfg, &env, def.bind) {
+                        assert!(label.starts_with(&v) || v == "Automatic" || label.contains(&v) || v == *value, "{}: shows {v:?} after picking {label:?}", def.label);
+                    } else {
+                        panic!("{} is a picker row but does not show a value", def.label);
+                    }
+                }
+                if let Todo(k) = def.bind {
+                    assert_eq!(shown(&cfg, &env, def.bind), Shown::Todo(k), "stubs say so");
+                    assert!(opts.is_empty() && adjust(&mut cfg, &env, def.bind, 1).is_none(), "{k}: a stub changes nothing");
+                    assert_eq!(cfg, Config::default(), "{k}: a stub changes nothing");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn screens_rows_go_to_the_session_trial_in_the_session() {
+        let mut cfg = Config::default();
+        let env = Env { in_session: true, ..env() };
+        assert_eq!(set(&mut cfg, &env, Screens, "single"), Effect::TryScreens(crate::session::Screens::Single));
+        assert_eq!(set(&mut cfg, &env, MainScreen, "HDMI-A-1"), Effect::TryMainScreen("HDMI-A-1".into()));
+        assert_eq!(cfg, Config::default(), "nothing saved before the trial is kept");
+    }
+
+    #[test]
+    fn glow_toggle_strength_and_ink() {
+        let env = env();
+        let mut cfg = Config::default();
+        assert!(glow_on(&cfg, &env), "theme default: on");
+        assert_eq!(toggle_glow(&mut cfg, &env), Effect::Save);
+        assert!(!glow_on(&cfg, &env));
+        assert_eq!(cfg.runes.glow, Some(false));
+        assert_eq!(shown(&cfg, &env, Glow), Shown::Toggle(false));
+        toggle_glow(&mut cfg, &env);
+        assert!(glow_on(&cfg, &env));
+        // Strength: right steps up and stops at blaze; off turns glow off.
+        assert_eq!(adjust(&mut cfg, &env, GlowStrength, 1), Some(Effect::Save));
+        assert_eq!(strength(&cfg, &env), hearth_theme::GlowStrength::Blaze);
+        assert_eq!(adjust(&mut cfg, &env, GlowStrength, 1), Some(Effect::None));
+        for _ in 0..3 {
+            adjust(&mut cfg, &env, GlowStrength, -1);
+        }
+        assert_eq!(strength(&cfg, &env), hearth_theme::GlowStrength::Off);
+        assert!(!glow_on(&cfg, &env), "strength off = no glow");
+        // Glow on again brings a visible strength back.
+        toggle_glow(&mut cfg, &env);
+        assert!(glow_on(&cfg, &env));
+        assert_eq!(strength(&cfg, &env), hearth_theme::GlowStrength::Warm);
+        assert!(matches!(shown(&cfg, &env, GlowStrength), Shown::Slider { at: 2, of: 4, .. }));
+        // Ink swatches cycle and show the choice.
+        assert!(matches!(shown(&cfg, &env, Ink), Shown::Swatches { at: Some(0), .. }));
+        adjust(&mut cfg, &env, Ink, 1);
+        assert_eq!(cfg.runes.ink, INKS[1]);
+        assert!(matches!(shown(&cfg, &env, Ink), Shown::Swatches { at: Some(1), .. }));
+        adjust(&mut cfg, &env, Ink, -1);
+        adjust(&mut cfg, &env, Ink, -1);
+        assert_eq!(cfg.runes.ink, INKS[3], "wraps");
+    }
+
+    #[test]
+    fn saved_choices_survive_a_reload() {
+        let dir = std::env::temp_dir().join(format!("hearth-runes-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("config.toml");
+        let env = env();
+        let mut cfg = Config::default();
+        toggle_glow(&mut cfg, &env);
+        adjust(&mut cfg, &env, Ink, 1);
+        set(&mut cfg, &env, Scale, "1.25");
+        set(&mut cfg, &env, Compositor, "cage");
+        cfg.save(&file).unwrap();
+        let back = Config::load(&file).unwrap();
+        assert_eq!(back, cfg);
+        assert_eq!(shown(&back, &env, Glow), Shown::Toggle(false));
+        assert_eq!(shown(&back, &env, Scale), Shown::Value("125 %".into()));
+        assert_eq!(shown(&back, &env, Compositor), Shown::Value("Cage".into()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bad_values_change_nothing() {
+        let env = env();
+        let mut cfg = Config::default();
+        assert_eq!(set(&mut cfg, &env, Scale, "9"), Effect::None);
+        assert_eq!(set(&mut cfg, &env, Compositor, "weston"), Effect::None);
+        assert_eq!(cfg, Config::default());
+    }
+}

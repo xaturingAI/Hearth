@@ -31,6 +31,23 @@ pub struct Config {
     pub ui: UiConfig,
     pub library: LibraryConfig,
     pub epic: EpicConfig,
+    pub runes: RunesConfig,
+}
+
+/// Your choices on the console Settings screen ("Hearth Runes") that
+/// override the theme's defaults. Empty / unset = the theme's value.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RunesConfig {
+    /// Rune glow on or off (Y on the Settings screen); off also stops
+    /// embers and flicker.
+    pub glow: Option<bool>,
+    /// `off`, `soft`, `warm` or `blaze`.
+    pub glow_strength: String,
+    /// The hub fire flickers (only while glow is on).
+    pub flicker: Option<bool>,
+    /// Ink colour of the spellbook pages ("#rrggbb").
+    pub ink: String,
 }
 
 /// Epic Games Store.

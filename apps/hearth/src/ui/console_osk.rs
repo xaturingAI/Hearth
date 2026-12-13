@@ -141,7 +141,7 @@ impl Osk {
             Action::Manage => self.type_str(" "),
             Action::PageLeft | Action::PageRight => self.shift = !self.shift,
             Action::Menu => return Outcome::Done(self.text.trim().to_owned()),
-            Action::Library => {}
+            Action::Library | Action::Settings => {}
         }
         Outcome::Typing
     }

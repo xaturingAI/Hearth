@@ -43,3 +43,29 @@ show_hints = true
 
 [typography]
 scale = 1.0               # all text sizes (0.75 to 1.5)
+
+# Settings screen (console mode): the "Hearth Runes" circle and spellbook.
+[runes]
+accent = "#ff9a3c"        # ember: focus, glow, hub, pills
+bg_inner = "#3b2314"      # background radial gradient, centre
+bg_mid = "#1b120c"        # ... at 42 %
+bg_outer = "#0d0907"      # ... edges
+text = "#f3e6d0"
+text_dim = "#b8a487"
+stone_idle = "#221812"
+stone_focus = "#3a2416"
+glyph_idle = "#cdb898"
+glow = true               # the default; the Rice page / Y saves your choice
+glow_strength = "warm"    # off | soft | warm | blaze
+embers = true             # forced off when glow is off
+particle = "ember"        # ember (rising) | snow (falling) | none
+glyph_set = "default"     # only "default" so far
+
+[runes.page]
+parchment = "#e9dcc0"
+parchment_edge = "#d9c8a5" # gutter shading
+ink = "#2b1f15"
+ink_soft = "#4a3826"
+ink_accent = "#8a4316"     # chapter numbers, the page glyph
+rule = "#c9b48f"           # dashed lines between rows
+control = "#b5611f"        # toggles, sliders, focused row

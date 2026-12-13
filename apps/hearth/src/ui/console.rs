@@ -23,6 +23,8 @@ use std::path::PathBuf;
 pub mod hub;
 #[path = "console_osk.rs"]
 pub mod osk;
+#[path = "console_runes.rs"]
+pub mod runes;
 use std::time::{Duration, Instant};
 
 /// Tiles shown in the row (the rest come with the library page, phase 5d).
@@ -58,6 +60,8 @@ pub enum Action {
     Library,
     /// Manage the focused game: mods, Wine tools, runner (X / Square, `M`).
     Manage,
+    /// The Settings screen (View / Select / Create, `F10`).
+    Settings,
 }
 
 /// Controller button → action (positions, so a PlayStation pad's Cross and
@@ -70,7 +74,8 @@ pub fn action_for_button(b: Button) -> Option<Action> {
         Button::Right => Action::Right,
         Button::South => Action::Confirm,
         Button::East => Action::Back,
-        Button::Start | Button::Guide | Button::Select => Action::Menu,
+        Button::Start | Button::Guide => Action::Menu,
+        Button::Select => Action::Settings,
         Button::LeftShoulder | Button::LeftTrigger => Action::PageLeft,
         Button::RightShoulder | Button::RightTrigger => Action::PageRight,
         Button::North => Action::Library,
@@ -101,6 +106,7 @@ pub fn action_for_key(key: &Key) -> Option<Action> {
         Key::Named(Named::Escape | Named::Backspace) => Some(Action::Back),
         Key::Named(Named::Tab | Named::F1 | Named::Home) => Some(Action::Menu),
         Key::Named(Named::F2) => Some(Action::Library),
+        Key::Named(Named::F10) => Some(Action::Settings),
         Key::Named(Named::PageUp) => Some(Action::PageLeft),
         Key::Named(Named::PageDown) => Some(Action::PageRight),
         Key::Character(c) => match c.to_ascii_lowercase().as_str() {
@@ -108,7 +114,7 @@ pub fn action_for_key(key: &Key) -> Option<Action> {
             "s" => Some(Action::Down),
             "a" => Some(Action::Left),
             "d" => Some(Action::Right),
-            "l" => Some(Action::Library),
+            "l" | "y" => Some(Action::Library),
             "m" => Some(Action::Manage),
             _ => None,
         },
@@ -131,6 +137,8 @@ pub enum Focus {
     Hub,
     /// The Downloads screen, item index.
     Downloads(usize),
+    /// The Settings screen (`Console::runes`).
+    Settings,
 }
 
 /// Which games the library grid shows (shoulder buttons switch).
@@ -168,6 +176,9 @@ pub struct Console {
     pub hub: Option<hub::Hub>,
     /// On-screen keyboard while text is being entered.
     pub osk: Option<osk::Osk>,
+    /// The Settings screen's state (kept while console mode is on, so it
+    /// opens where you left it).
+    pub runes: Option<runes::Runes>,
 }
 
 #[derive(Debug, Clone)]
@@ -190,6 +201,10 @@ pub enum Msg {
     ToDesktop,
     /// The Downloads screen (from the quick menu).
     OpenDownloads,
+    /// The Settings screen (quick menu, View/Select, F10).
+    OpenSettings,
+    /// Mouse on the Settings screen.
+    Runes(runes::Msg),
     /// Login session: ask to confirm a power action, or show the desktops.
     SessionAsk(SessionAsk),
     SessionCancel,
@@ -236,6 +251,7 @@ impl Console {
             lib_filter: LibFilter::All,
             menu_return: Focus::Tiles,
             hub: None,
+            runes: None,
             osk: None,
         };
         c.backdrop = c.selected.and_then(|id| app.game(id)).and_then(|g| backdrop_for(app, g));
@@ -425,6 +441,7 @@ fn menu_entries(app: &App) -> Vec<Entry> {
     v.push(Entry { label: "Game library".into(), on_confirm: Some(Message::Console(Msg::Action(Action::Library))) });
     let busy = app.transfers.active().count();
     v.push(Entry { label: if busy > 0 { format!("Downloads ({busy} now)") } else { "Downloads".into() }, on_confirm: Some(Message::Console(Msg::OpenDownloads)) });
+    v.push(Entry { label: "Settings".into(), on_confirm: Some(Message::Console(Msg::OpenSettings)) });
     v.push(Entry { label: "Bigger text".into(), on_confirm: Some(Message::Zoom(1)) });
     v.push(Entry { label: "Smaller text".into(), on_confirm: Some(Message::Zoom(-1)) });
     if crate::session::in_session() {
@@ -548,6 +565,8 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
             return select(app, Some(id));
         }
         Msg::Hub(m) => return hub::update(app, m),
+        Msg::OpenSettings => return runes::open(app),
+        Msg::Runes(m) => return runes::update(app, m),
         Msg::OpenOsk(purpose, text) => c.osk = Some(osk::Osk::new(purpose, text)),
         Msg::OskKey(r, k) => {
             if let Some(o) = c.osk.as_mut() {
@@ -762,6 +781,7 @@ fn act_library(app: &mut App, i: usize, a: Action) -> Task<Message> {
             focus_library(app, j);
         }
         Action::Up | Action::Down | Action::Left | Action::Right => focus_library(app, grid_step(i, len, LIB_COLS, a)),
+        Action::Settings => return runes::open(app),
         Action::Menu | Action::Manage => {}
     }
     Task::none()
@@ -799,6 +819,8 @@ fn act(app: &mut App, a: Action) -> Task<Message> {
             set_focus(app, back);
         }
         (Focus::Hub, _) => return hub::act(app, a),
+        (Focus::Settings, _) => return runes::act(app, a),
+        (_, Action::Settings) => return runes::open(app),
         (Focus::Downloads(i), Action::Up) => set_focus(app, Focus::Downloads(i.saturating_sub(1))),
         (Focus::Downloads(i), Action::Down) => set_focus(app, Focus::Downloads((i + 1).min(download_items(app).len().saturating_sub(1)))),
         (Focus::Downloads(i), Action::Confirm) => {
@@ -916,7 +938,9 @@ pub fn subscription(app: &App) -> iced::Subscription<Message> {
         keyboard::listen().map(|e| Message::Console(Msg::Key(e))),
         iced::time::every(Duration::from_secs(10)).map(|_| Message::Console(Msg::Clock)),
     ];
-    if c.fade < 1.0 {
+    let in_settings = c.focus == Focus::Settings || matches!((c.focus, c.menu_return), (Focus::Menu(_), Focus::Settings));
+    let settings_moving = in_settings && c.runes.as_ref().is_some_and(|r| runes::animating(app, r));
+    if c.fade < 1.0 || settings_moving {
         subs.push(iced::window::frames().map(|t| Message::Console(Msg::Frame(t))));
     }
     // Only while no game from Hearth runs: the game needs the pads (one
@@ -1159,6 +1183,14 @@ pub fn view<'a>(app: &'a App, c: &'a Console) -> Element<'a, Message> {
     let in_hub = c.focus == Focus::Hub || matches!((c.focus, c.menu_return), (Focus::Menu(_), Focus::Hub));
     if in_hub && let Some(h) = &c.hub {
         return hub::view(app, look, c, h, back);
+    }
+    let in_settings = c.focus == Focus::Settings || matches!((c.focus, c.menu_return), (Focus::Menu(_), Focus::Settings));
+    if in_settings && let Some(r) = &c.runes {
+        let mut screen = stack![runes::view(app, c, r)].width(Length::Fill).height(Length::Fill);
+        if matches!(c.focus, Focus::Menu(_)) {
+            screen = screen.push(quick_menu(app, look, c));
+        }
+        return screen.into();
     }
     let in_downloads = matches!(c.focus, Focus::Downloads(_)) || matches!((c.focus, c.menu_return), (Focus::Menu(_), Focus::Downloads(_)));
     if in_downloads {

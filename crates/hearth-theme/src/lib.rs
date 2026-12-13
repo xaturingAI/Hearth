@@ -53,6 +53,7 @@ pub struct Theme {
     pub colors: Colors,
     pub console: Console,
     pub typography: Typography,
+    pub runes: Runes,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -117,6 +118,92 @@ pub struct Console {
 #[serde(deny_unknown_fields)]
 pub struct Typography {
     pub scale: f32,
+}
+
+/// Glow strength of the Settings runes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GlowStrength {
+    Off,
+    Soft,
+    Warm,
+    Blaze,
+}
+
+impl GlowStrength {
+    pub const ALL: [GlowStrength; 4] = [GlowStrength::Off, GlowStrength::Soft, GlowStrength::Warm, GlowStrength::Blaze];
+
+    pub fn parse(s: &str) -> Option<GlowStrength> {
+        Some(match s {
+            "off" => GlowStrength::Off,
+            "soft" => GlowStrength::Soft,
+            "warm" => GlowStrength::Warm,
+            "blaze" => GlowStrength::Blaze,
+            _ => return None,
+        })
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            GlowStrength::Off => "off",
+            GlowStrength::Soft => "soft",
+            GlowStrength::Warm => "warm",
+            GlowStrength::Blaze => "blaze",
+        }
+    }
+
+    /// The two blur radii of the glyph glow (canvas px) and the stone halo.
+    pub fn radii(self) -> (f32, f32, f32) {
+        match self {
+            GlowStrength::Off => (0.0, 0.0, 0.0),
+            GlowStrength::Soft => (2.0, 5.0, 0.0),
+            GlowStrength::Warm => (4.0, 13.0, 24.0),
+            GlowStrength::Blaze => (6.0, 22.0, 40.0),
+        }
+    }
+}
+
+/// Falling or rising specks in the Settings circle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Particle {
+    Ember,
+    Snow,
+    None,
+}
+
+/// The Settings screen ("Hearth Runes"): colours of the circle view.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Runes {
+    pub accent: Rgba,
+    pub bg_inner: Rgba,
+    pub bg_mid: Rgba,
+    pub bg_outer: Rgba,
+    pub text: Rgba,
+    pub text_dim: Rgba,
+    pub stone_idle: Rgba,
+    pub stone_focus: Rgba,
+    pub glyph_idle: Rgba,
+    pub glow: bool,
+    pub glow_strength: GlowStrength,
+    pub embers: bool,
+    pub particle: Particle,
+    pub glyph_set: String,
+    pub page: RunesPage,
+}
+
+/// The Settings screen's spellbook pages.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RunesPage {
+    pub parchment: Rgba,
+    pub parchment_edge: Rgba,
+    pub ink: Rgba,
+    pub ink_soft: Rgba,
+    pub ink_accent: Rgba,
+    pub rule: Rgba,
+    pub control: Rgba,
 }
 
 /// A theme and the folder its files are in (None = built in).
@@ -234,6 +321,9 @@ pub fn validate(t: &Theme, dir: Option<&Path>) -> Vec<String> {
     range("console.corner_radius", c.corner_radius, 0.0, 100.0);
     range("console.backdrop_dim", c.backdrop_dim, 0.0, 1.0);
     range("typography.scale", t.typography.scale, 0.75, 1.5);
+    if t.runes.glyph_set != "default" {
+        out.push(format!("runes.glyph_set = {:?}: only \"default\" exists so far", t.runes.glyph_set));
+    }
     if c.layout == Layout::CrossMenu {
         out.push("console.layout = \"cross_menu\" is not built yet; use \"home_tiles\"".into());
     }
@@ -292,6 +382,28 @@ pub fn watch(dir: &Path, mut changed: impl FnMut() + Send + 'static) -> notify::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn runes_defaults_and_overrides() {
+        let t = parse("").unwrap();
+        assert_eq!(t.runes.accent, Rgba::parse("#ff9a3c").unwrap());
+        assert_eq!(t.runes.glow_strength, GlowStrength::Warm);
+        assert!(t.runes.glow && t.runes.embers);
+        assert_eq!(t.runes.page.parchment, Rgba::parse("#e9dcc0").unwrap());
+        // A cold variant: two lines change the accent and the page ink.
+        let cold = parse("[runes]\naccent = \"#8fe3d6\"\nparticle = \"snow\"\n[runes.page]\nink = \"#101010\"\n").unwrap();
+        assert_eq!(cold.runes.accent, Rgba::parse("#8fe3d6").unwrap());
+        assert_eq!(cold.runes.particle, Particle::Snow);
+        assert_eq!(cold.runes.page.ink, Rgba::parse("#101010").unwrap());
+        assert_eq!(cold.runes.page.parchment, t.runes.page.parchment, "the rest keeps the default");
+        // Mistakes are reported, not ignored.
+        assert!(parse("[runes]\naccnt = \"#fff\"").unwrap_err().contains("accnt"));
+        assert!(parse("[runes]\nglow_strength = \"nuclear\"").is_err());
+        assert!(parse("[runes.page]\ninc = \"#fff\"").is_err());
+        let odd = parse("[runes]\nglyph_set = \"mine\"").unwrap();
+        assert!(validate(&odd, None).iter().any(|e| e.contains("glyph_set")));
+        assert_eq!(GlowStrength::ALL.iter().map(|g| GlowStrength::parse(g.name())).collect::<Vec<_>>(), GlowStrength::ALL.map(Some));
+    }
 
     #[test]
     fn builtin_theme_parses_and_validates() {

@@ -288,3 +288,11 @@ pub fn card(app: &App) -> Element<'_, Message> {
     };
     container(column![title, content].spacing(16)).padding(20).width(Length::Fill).style(container::rounded_box).into()
 }
+
+/// The signed-in Epic account name (console Settings).
+pub fn account_name(epic: &Epic) -> Option<String> {
+    match epic {
+        Epic::SignedIn { name } => Some(name.clone()),
+        _ => None,
+    }
+}

@@ -1916,6 +1916,7 @@ dependencies = [
  "serde_json",
  "steam-vent",
  "tempfile",
+ "tiny-skia",
  "tokio",
  "tracing",
  "tracing-subscriber",

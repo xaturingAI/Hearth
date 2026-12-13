@@ -49,6 +49,14 @@ pub fn run(mode: Mode) -> anyhow::Result<()> {
         Mode::Console => iced::window::Settings { fullscreen: true, decorations: false, exit_on_close_request: false, ..Default::default() },
     };
     iced::application(move || App::boot(mode), App::update, App::view)
+        // Settings screen fonts (SIL OFL, licences next to the files). Static
+        // files: cosmic-text picks a family only at an exact weight match.
+        .font(include_bytes!("../../assets/fonts/Cinzel-Bold.ttf").as_slice())
+        .font(include_bytes!("../../assets/fonts/CormorantGaramond-SemiBold.otf").as_slice())
+        .font(include_bytes!("../../assets/fonts/CormorantGaramond-Italic.otf").as_slice())
+        .font(include_bytes!("../../assets/fonts/Inter-Regular.ttf").as_slice())
+        .font(include_bytes!("../../assets/fonts/Inter-Medium.ttf").as_slice())
+        .font(include_bytes!("../../assets/fonts/Inter-SemiBold.ttf").as_slice())
         .subscription(App::subscription)
         .title(|app: &App| if app.mini { "Hearth Mini".into() } else { "Hearth".to_string() })
         .theme(|_: &App| Theme::Dark)
@@ -191,6 +199,8 @@ pub enum Message {
     /// Quit Hearth (console quick menu).
     /// Quit (asks first while downloads run).
     Exit,
+    /// Screenshot aid: set up the Settings screen (`console-settings…`).
+    DebugSettings(String),
     /// Quit even though downloads run.
     ExitAnyway,
     /// Keep Hearth open after all.
@@ -394,6 +404,15 @@ impl App {
                 let quit = if p.ends_with(":quit") { Task::perform(tokio::time::sleep(std::time::Duration::from_secs(2)), |_| Message::Exit) } else { Task::none() };
                 let wait = std::env::var("HEARTH_SCREENSHOT_WAIT").ok().and_then(|w| w.parse().ok()).unwrap_or(if p.starts_with("downloads:me3") { 4 } else { 6 });
                 return Task::batch([start, quit, Task::perform(tokio::time::sleep(std::time::Duration::from_secs(wait)), |_| Message::Shot)]);
+            }
+            Ok(p) if p.starts_with("console-settings") => {
+                // console-settings[:<page 1-10>][:glowoff][:row<N>][:pick]: the
+                // Settings screen, circle or a page (set up once console mode is
+                // up). glowoff changes the glow in memory only (nothing saved).
+                let to = self.update(Message::ToConsole);
+                let spec = p.to_owned();
+                let setup = Task::perform(tokio::time::sleep(std::time::Duration::from_secs(2)), move |_| Message::DebugSettings(spec.clone()));
+                return Task::batch([to, setup, Task::perform(tokio::time::sleep(std::time::Duration::from_secs(7)), |_| Message::Shot)]);
             }
             Ok("console-downloads") => {
                 let to = self.update(Message::ToConsole);
@@ -839,6 +858,30 @@ impl App {
                 Ok(false) => {}
                 Err(e) => tracing::warn!("page art: {e}"),
             },
+            Message::DebugSettings(p) => {
+                let mut parts = p.split(':').skip(1);
+                let page = parts.clone().find_map(|x| x.parse::<usize>().ok()).filter(|n| (1..=10).contains(n));
+                if parts.any(|x| x == "glowoff") {
+                    self.ctx.config.runes.glow = Some(false);
+                }
+                let row = p.split(':').find_map(|x| x.strip_prefix("row").and_then(|n| n.parse::<usize>().ok()));
+                let pick = p.split(':').any(|x| x == "pick");
+                let open = console::runes::open(self);
+                if let Some(r) = self.console.as_mut().and_then(|c| c.runes.as_mut()) {
+                    r.trans = None;
+                    if let Some(n) = page {
+                        r.focus = n - 1;
+                        r.view = console::runes::View::Book;
+                        r.row = row.unwrap_or(0);
+                        if pick {
+                            r.picker = Some((r.row, 0));
+                        }
+                    } else if let Some(n) = row {
+                        r.focus = n;
+                    }
+                }
+                return open;
+            }
             Message::Shot => {
                 return iced::window::latest()
                     .and_then(iced::window::screenshot)
