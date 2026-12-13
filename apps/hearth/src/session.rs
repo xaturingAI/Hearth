@@ -407,7 +407,9 @@ local function arrange()
     local main = main_screen(mons)
     -- The main screen is always on and shows its own picture, also when it
     -- is the only screen left (one unplugged while the others were off).
-    want(main.name, "main", {{ output = main.name, mode = "preferred", position = "auto", scale = 1 }})
+    -- "highrr": its fastest refresh at its best size (a 200 Hz monitor's
+    -- preferred mode is often 60 Hz).
+    want(main.name, "main", {{ output = main.name, mode = "highrr", position = "auto", scale = 1 }})
     for _, m in ipairs(mons) do
         if m.name ~= main.name then
             if screens == "mirror" then
@@ -759,6 +761,7 @@ mod tests {
         assert!(c.contains("hl.on(\"monitor.removed\""), "a screen unplugged re-arranges the rest");
         assert!(c.contains("#mons == 0 then return end"), "one screen left is still switched on");
         assert!(c.contains("monitor = main.name"), "Hearth on the main screen");
+        assert!(c.contains(r#"output = main.name, mode = "highrr""#), "the main screen at its fastest refresh");
         assert!(c.contains("\"mirror:\" .. main.name"), "a new main screen re-targets the mirrors");
     }
 

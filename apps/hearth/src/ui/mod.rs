@@ -121,6 +121,9 @@ pub struct App {
     pub(crate) session_note: Option<String>,
     /// Login session: the screens connected (for the main screen choice).
     pub(crate) session_screens: Vec<String>,
+    /// Login session: a screens choice on trial (not saved yet; goes back
+    /// by itself unless kept).
+    pub(crate) screens_trial: Option<super::ui::console::ScreensTrial>,
     /// Library chosen for new installs (None: most free space).
     install_library: Option<PathBuf>,
     /// Steam libraries for the install picker (refreshed on page open).
@@ -263,6 +266,7 @@ impl App {
             session_ask: None,
             session_note: None,
             session_screens: Vec::new(),
+            screens_trial: None,
             install_library: None,
             libraries: Vec::new(),
             console: None,

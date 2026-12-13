@@ -48,6 +48,7 @@ Hearth's own Steam client (`crates/hearth-steamclient`):
 | S6 | PC froze during Claude's test (15:40) | A test started the real Hyprland from inside Plasma; it took the screens | `hearth session run` inside a desktop never starts a real desktop; tests use a fake Hyprland | fixed, unit test |
 | S7 | gamescope crashes at start (FreeBSD port) | port bug | now the last fallback | open |
 | S8 | SDDM's own greeter (Hyprland, user sddm) crashes at every login hand-over (nvidia modeset -22) | SDDM greeter config, not Hearth | — | open, harmless so far |
+| S9 | Screens → main screen only + laptop panel: nothing shown, 200 Hz monitor off; Hyprland looked broken | main screen was eDP-1 (laptop, 60 Hz), so HDMI-A-1 was turned off; also the session asked for the "preferred" mode (60 Hz on that monitor) | config main_screen = HDMI-A-1 (backup config.toml.bak-2026-12-13); main screen uses `highrr` (200 Hz); a Screens choice is tried for 15 s and saved only on "Keep these screens", else it goes back by itself | fixed, config passes `Hyprland --verify-config`; your test |
 
 2. **Proton audio fixes** (real fixes in the Proton port): Road Trip's
    sound still stutters (PULSE_LATENCY 60/120 did not help).

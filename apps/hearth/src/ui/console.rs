@@ -195,7 +195,13 @@ pub enum Msg {
     SessionCancel,
     /// Login session: do it now (confirmed).
     PowerNow(crate::session::Power),
-    /// Login session: use the screens this way (saved, applied now).
+    /// Login session: keep the screens choice on trial (saves it).
+    KeepScreens,
+    /// Login session: go back to the screens before the trial (the
+    /// trial's number: a timer for an older trial does nothing).
+    RevertScreens(u64),
+    /// Login session: try the screens this way (applied now, saved only
+    /// when kept).
     SetScreens(crate::session::Screens),
     /// Login session: this screen is the main one ("" = automatic).
     SetMainScreen(String),
@@ -327,6 +333,18 @@ fn game_actions(app: &App, g: &GameRow) -> Vec<Entry> {
     v
 }
 
+/// Seconds a screens choice stays on trial before Hearth goes back to the
+/// screens before it (a choice that shows nothing must undo itself).
+pub const SCREENS_TRIAL_SECS: u64 = 15;
+
+/// A screens choice on trial: what to go back to.
+#[derive(Debug, Clone)]
+pub struct ScreensTrial {
+    pub id: u64,
+    pub screens: String,
+    pub main_screen: String,
+}
+
 /// What the login-session part of the menu is asking about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionAsk {
@@ -351,6 +369,11 @@ fn session_entries(app: &App) -> Option<Vec<Entry>> {
         }
         SessionAsk::Screens => {
             use crate::session::Screens;
+            if app.screens_trial.is_some() {
+                v.push(Entry { label: "Keep these screens".into(), on_confirm: Some(Message::Console(Msg::KeepScreens)) });
+                let id = app.screens_trial.as_ref().map_or(0, |t| t.id);
+                v.push(Entry { label: "Go back to the screens before".into(), on_confirm: Some(Message::Console(Msg::RevertScreens(id))) });
+            }
             let now = Screens::parse(&app.ctx.config.console.screens);
             let mark = |on: bool| if on { "● " } else { "○ " };
             for s in [Screens::Mirror, Screens::Extend, Screens::Single] {
@@ -560,15 +583,35 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
             return Task::none();
         }
         Msg::SetScreens(choice) => {
+            let trial = start_screens_trial(app);
             app.ctx.config.console.screens = choice.config().to_owned();
-            return screens_changed(app);
+            return Task::batch([screens_changed(app), trial]);
         }
         Msg::SetMainScreen(name) => {
+            let trial = start_screens_trial(app);
             app.ctx.config.console.main_screen = name;
-            return screens_changed(app);
+            return Task::batch([screens_changed(app), trial]);
+        }
+        Msg::KeepScreens => {
+            app.screens_trial = None;
+            if let Err(e) = app.ctx.save_config() {
+                tracing::warn!("saving the screens choice: {e}");
+            }
+            app.session_note = Some("Screens kept".into());
+            return Task::none();
+        }
+        Msg::RevertScreens(id) => {
+            let Some(t) = app.screens_trial.take_if(|t| t.id == id) else { return Task::none() };
+            tracing::info!("session: screens trial {id} not kept; back to {:?} main {:?}", t.screens, t.main_screen);
+            app.ctx.config.console.screens = t.screens;
+            app.ctx.config.console.main_screen = t.main_screen;
+            let task = screens_changed(app);
+            app.session_note = Some("Back to the screens before".into());
+            return task;
         }
         Msg::ScreensDone(r) => {
             app.session_note = Some(match r {
+                Ok(()) if app.screens_trial.is_some() => format!("Screens changed. Keep them? Going back in {SCREENS_TRIAL_SECS} s otherwise"),
                 Ok(()) => "Screens changed".into(),
                 Err(e) => format!("Screens: {e}"),
             });
@@ -640,12 +683,23 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
     Task::none()
 }
 
-/// Saves the screens choice and asks the compositor to use it now (off the
-/// UI thread); the menu stays open and says how it went.
+/// Starts (or restarts) the trial for a new screens choice: remembers the
+/// screens before the first untried choice and goes back to them after
+/// [`SCREENS_TRIAL_SECS`] unless kept. Nothing is saved until kept, so the
+/// next login also uses the screens that worked.
+fn start_screens_trial(app: &mut App) -> Task<Message> {
+    let id = app.screens_trial.as_ref().map_or(1, |t| t.id + 1);
+    let (screens, main_screen) = match app.screens_trial.take() {
+        Some(t) => (t.screens, t.main_screen),
+        None => (app.ctx.config.console.screens.clone(), app.ctx.config.console.main_screen.clone()),
+    };
+    app.screens_trial = Some(ScreensTrial { id, screens, main_screen });
+    Task::perform(tokio::time::sleep(std::time::Duration::from_secs(SCREENS_TRIAL_SECS)), move |_| Message::Console(Msg::RevertScreens(id)))
+}
+
+/// Asks the compositor to use the screens choice now (off the UI thread);
+/// the menu stays open and says how it went. Saving is the caller's.
 fn screens_changed(app: &mut App) -> Task<Message> {
-    if let Err(e) = app.ctx.save_config() {
-        tracing::warn!("saving the screens choice: {e}");
-    }
     app.session_ask = Some(SessionAsk::Screens);
     app.session_note = Some("Changing screens…".into());
     let (screens, main) = (crate::session::Screens::parse(&app.ctx.config.console.screens), app.ctx.config.console.main_screen.clone());
