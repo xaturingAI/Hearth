@@ -658,3 +658,7 @@ ts	id	event	commit	hash	note	result
 2026-12-13T05:57:38Z	m4-deprecated-getter	run	80128a9	878becc6ad7e316e	exit 0, 0.2 s	holds
 2026-12-13T05:57:38Z	m4-authticket	run	80128a9	8d419a4f634ea3f4	exit 0, 0.4 s	holds
 2026-12-13T05:57:39Z	m4-auth-methods	run	80128a9	e942199af4c5b3a1	exit 0, 0.9 s	holds
+2026-12-13T06:02:52Z	m2-hearth-session	run	4c77585	0ce87442c0eed081	exit 0, 0.6 s	holds
+2026-12-13T06:02:53Z	m2-hearth-session	sync	4c77585	0ce87442c0eed081	launch.rs: anti-cheat check now takes the user's per-game choice; ownership-before-session and runtime-dir rules unchanged	holds
+2026-12-13T06:02:53Z	m2-runtime-dir	run	4c77585	0ce87442c0eed081	exit 0, 0.7 s	holds
+2026-12-13T06:02:54Z	m2-runtime-dir	sync	4c77585	0ce87442c0eed081	launch.rs: anti-cheat check now takes the user's per-game choice; ownership-before-session and runtime-dir rules unchanged	holds
