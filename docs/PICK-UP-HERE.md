@@ -1,4 +1,4 @@
-# Pick up here (last updated 2026-12-13)
+# Pick up here (last updated 2026-12-13, evening)
 
 Read this first when you (or Claude) come back. It says where Hearth stands,
 what is open, and how to check things yourself.
@@ -19,13 +19,36 @@ Hearth's own Steam client (`crates/hearth-steamclient`):
 
 ## Open right now (in this order)
 
-1. **Hearth login session** (built 2026-12-13, needs your test):
-   - Install the login entry (needs root), from the project folder:
-     `sudo install -m 644 /home/nohearth/Projects/Hearth/launcher/packaging/hearth.desktop /usr/local/share/wayland-sessions/hearth.desktop`
-   - Log out, pick **Hearth (console)** in the login screen's session list.
-   - Gamescope may crash (known, tracked); Hearth then tries Cage, and if
-     that fails starts your desktop. Tell Claude what you saw.
-   - Roadmap for the cozy console desktop: `docs/console-session-roadmap.md`.
+1. **Hearth login session** (rebuilt 2026-12-13 evening, needs your test).
+   Install the new Hearth first (no root):
+   `cargo install --locked --path apps/hearth --root ~/.local`.
+   The login entry is already installed. Log out, pick **Hearth (console)**.
+   What to try, in this order (every step writes to
+   `~/.local/state/hearth/logs/session.log`; the login before is kept as
+   `session.prev.log`, so send Claude that file if anything goes wrong):
+   - Log out (Tab menu → Log out): back at the login screen in ~1 s.
+   - Both screens: the console should be on the laptop and the HDMI screen
+     (same picture). Tab menu → **Screens** switches to "others beside it"
+     or "main screen only", and picks the main screen.
+   - Switch to Plasma / Hyprland from the menu.
+   - Power off / Restart: the menu says "Powering off…"; a refusal shows
+     its reason there.
+   - Steam should NOT start by itself any more.
+   Bug tracker for the console session: the table below.
+
+### Console session bugs
+
+| # | What you saw | Cause | Fix | Status |
+|---|---|---|---|---|
+| S1 | Log out: black screen with a cursor | Hearth's window closed but the process waited ~8 s on background work; the compositor waited for it | Hearth ends at once in the session (`ui::quit`); measured 8 s → ~1 s | fixed, nested test; your test |
+| S2 | Power off: black screen with a cursor, looked hung | The request DID reach the OS (03:19:30 shutdown started); Hearth gave no feedback and a running Steam slowed the shutdown | "Powering off…" stays on screen; refusals shown with the reason; call off the UI thread; no Steam in the session | fixed, nested test with fake ConsoleKit; your test |
+| S3 | Console on one screen only | Cage/gamescope drew on one GPU; HDMI is on the NVIDIA card | Hyprland with Hearth's own config, NVIDIA card first, mirror by default; Screens setting (mirror / extend / single, main screen), applied live | built, config passes `Hyprland --verify-config`; your test |
+| S4 | Switch to desktop: black screen | Old compositor kept running; desktop env had Hearth's variables | Compositor ends with Hearth; desktop gets clean `XDG_*`; X11 desktops refused (no X server) | fixed, nested test with a fake desktop; your test |
+| S5 | Steam started at login | `start_with_hearth = true` in your config | Never in the login session (any config); default off | fixed, unit test |
+| S6 | PC froze during Claude's test (15:40) | A test started the real Hyprland from inside Plasma; it took the screens | `hearth session run` inside a desktop never starts a real desktop; tests use a fake Hyprland | fixed, unit test |
+| S7 | gamescope crashes at start (FreeBSD port) | port bug | now the last fallback | open |
+| S8 | SDDM's own greeter (Hyprland, user sddm) crashes at every login hand-over (nvidia modeset -22) | SDDM greeter config, not Hearth | — | open, harmless so far |
+
 2. **Proton audio fixes** (real fixes in the Proton port): Road Trip's
    sound still stutters (PULSE_LATENCY 60/120 did not help).
 3. **Farlight 84**: retest after the "never null text" fix (2026-12-13).

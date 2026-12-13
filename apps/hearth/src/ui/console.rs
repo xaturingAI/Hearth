@@ -195,6 +195,16 @@ pub enum Msg {
     SessionCancel,
     /// Login session: do it now (confirmed).
     PowerNow(crate::session::Power),
+    /// Login session: use the screens this way (saved, applied now).
+    SetScreens(crate::session::Screens),
+    /// Login session: this screen is the main one ("" = automatic).
+    SetMainScreen(String),
+    /// The screens connected now (for the main screen choice).
+    ScreenNames(Vec<String>),
+    /// Whether the compositor took the screens choice (Err = why not).
+    ScreensDone(Result<(), String>),
+    /// The system's answer to a power request (Err = why it said no).
+    PowerDone(crate::session::Power, Result<(), String>),
     /// Login session: switch to this desktop (session id), remembered.
     SwitchDesktop(String),
     /// Open the on-screen keyboard for something, with its current text.
@@ -322,17 +332,35 @@ fn game_actions(app: &App, g: &GameRow) -> Vec<Entry> {
 pub enum SessionAsk {
     Power(crate::session::Power),
     ChooseDesktop,
+    /// How the console uses more than one screen, and which is main.
+    Screens,
 }
 
 fn session_entries(app: &App) -> Option<Vec<Entry>> {
     use crate::session::Power;
     let ask = app.session_ask?;
     let mut v = Vec::new();
+    if let Some(note) = &app.session_note {
+        v.push(Entry { label: note.clone(), on_confirm: None });
+    }
     match ask {
         SessionAsk::Power(p) => {
             let what = if p == Power::Off { "Power off" } else { "Restart" };
             let running = app.running.len();
             v.push(Entry { label: if running > 0 { format!("{what} now ({running} game running)") } else { format!("{what} now") }, on_confirm: Some(Message::Console(Msg::PowerNow(p))) });
+        }
+        SessionAsk::Screens => {
+            use crate::session::Screens;
+            let now = Screens::parse(&app.ctx.config.console.screens);
+            let mark = |on: bool| if on { "● " } else { "○ " };
+            for s in [Screens::Mirror, Screens::Extend, Screens::Single] {
+                v.push(Entry { label: format!("{}{}", mark(s == now), s.label()), on_confirm: Some(Message::Console(Msg::SetScreens(s))) });
+            }
+            let main = &app.ctx.config.console.main_screen;
+            v.push(Entry { label: format!("{}Main screen: automatic (an external one first)", mark(main.is_empty())), on_confirm: Some(Message::Console(Msg::SetMainScreen(String::new()))) });
+            for n in &app.session_screens {
+                v.push(Entry { label: format!("{}Main screen: {n}", mark(main == n)), on_confirm: Some(Message::Console(Msg::SetMainScreen(n.clone()))) });
+            }
         }
         SessionAsk::ChooseDesktop => {
             let ds = crate::session::desktops();
@@ -340,7 +368,13 @@ fn session_entries(app: &App) -> Option<Vec<Entry>> {
                 v.push(Entry { label: "No desktop installed".into(), on_confirm: None });
             }
             for d in ds {
-                v.push(Entry { label: format!("Use {}{}", d.name, if d.wayland { "" } else { " (X11)" }), on_confirm: Some(Message::Console(Msg::SwitchDesktop(d.id))) });
+                if d.switchable() {
+                    v.push(Entry { label: format!("Use {}", d.name), on_confirm: Some(Message::Console(Msg::SwitchDesktop(d.id))) });
+                } else {
+                    // No X server in Hearth's session: X11 desktops start
+                    // from the login screen only.
+                    v.push(Entry { label: format!("{} (X11: from the login screen)", d.name), on_confirm: None });
+                }
             }
         }
     }
@@ -373,7 +407,7 @@ fn menu_entries(app: &App) -> Vec<Entry> {
     if crate::session::in_session() {
         // Hearth is the login session: its way out is the system's.
         let chosen = &app.ctx.config.console.desktop_session;
-        let desk = crate::session::desktops().into_iter().find(|d| &d.id == chosen);
+        let desk = crate::session::desktops().into_iter().find(|d| &d.id == chosen && d.switchable());
         match desk {
             Some(d) => {
                 v.push(Entry { label: format!("Switch to {}", d.name), on_confirm: Some(Message::Console(Msg::SwitchDesktop(d.id))) });
@@ -381,6 +415,8 @@ fn menu_entries(app: &App) -> Vec<Entry> {
             }
             None => v.push(Entry { label: "Switch to desktop".into(), on_confirm: Some(Message::Console(Msg::SessionAsk(SessionAsk::ChooseDesktop))) }),
         }
+        let screens = crate::session::Screens::parse(&app.ctx.config.console.screens);
+        v.push(Entry { label: format!("Screens: {}", screens.label()), on_confirm: Some(Message::Console(Msg::SessionAsk(SessionAsk::Screens))) });
         v.push(Entry { label: "Restart".into(), on_confirm: Some(Message::Console(Msg::SessionAsk(SessionAsk::Power(crate::session::Power::Restart)))) });
         v.push(Entry { label: "Power off".into(), on_confirm: Some(Message::Console(Msg::SessionAsk(SessionAsk::Power(crate::session::Power::Off)))) });
         v.push(Entry { label: "Log out".into(), on_confirm: Some(Message::Exit) });
@@ -513,16 +549,57 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
         }
         Msg::SessionAsk(a) => {
             app.session_ask = Some(a);
+            app.session_note = None;
+            if a == SessionAsk::Screens {
+                return Task::perform(async { tokio::task::spawn_blocking(crate::session::screen_names).await.unwrap_or_default() }, |n| Message::Console(Msg::ScreenNames(n)));
+            }
+            return Task::none();
+        }
+        Msg::ScreenNames(n) => {
+            app.session_screens = n;
+            return Task::none();
+        }
+        Msg::SetScreens(choice) => {
+            app.ctx.config.console.screens = choice.config().to_owned();
+            return screens_changed(app);
+        }
+        Msg::SetMainScreen(name) => {
+            app.ctx.config.console.main_screen = name;
+            return screens_changed(app);
+        }
+        Msg::ScreensDone(r) => {
+            app.session_note = Some(match r {
+                Ok(()) => "Screens changed".into(),
+                Err(e) => format!("Screens: {e}"),
+            });
             return Task::none();
         }
         Msg::SessionCancel => {
             app.session_ask = None;
+            app.session_note = None;
             return Task::none();
         }
         Msg::PowerNow(p) => {
-            app.session_ask = None;
-            if let Err(e) = crate::session::power(p) {
-                tracing::warn!("power action: {e}");
+            // Asked of the system off the UI thread (it may take a while to
+            // answer); the menu stays open and says what is happening.
+            app.session_ask = Some(SessionAsk::Power(p));
+            app.session_note = Some(if p == crate::session::Power::Off { "Powering off…".into() } else { "Restarting…".into() });
+            tracing::warn!("session: {p:?} requested");
+            return Task::perform(
+                async move { tokio::task::spawn_blocking(move || crate::session::power(p).map_err(|e| e.to_string())).await.unwrap_or_else(|e| Err(e.to_string())) },
+                move |r| Message::Console(Msg::PowerDone(p, r)),
+            );
+        }
+        Msg::PowerDone(p, r) => {
+            match r {
+                // The system is shutting down and will close Hearth.
+                Ok(()) => tracing::warn!("session: {p:?} accepted by the system"),
+                Err(e) => {
+                    tracing::warn!("session: {p:?} refused: {e}");
+                    let what = if p == crate::session::Power::Off { "power off" } else { "restart" };
+                    app.session_note = Some(format!("Could not {what}: {e}"));
+                    app.session_ask = Some(SessionAsk::Power(p));
+                }
             }
             return Task::none();
         }
@@ -536,8 +613,15 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
                 }
             }
             match crate::session::request_desktop(&d) {
-                Ok(()) => return iced::exit(),
-                Err(e) => tracing::warn!("switching to {}: {e}", d.name),
+                Ok(()) => {
+                    tracing::warn!("session: switching to {} ({})", d.name, d.id);
+                    return super::quit();
+                }
+                Err(e) => {
+                    tracing::warn!("switching to {}: {e}", d.name);
+                    app.session_note = Some(format!("Could not switch to {}: {e}", d.name));
+                    app.session_ask = Some(SessionAsk::ChooseDesktop);
+                }
             }
             return Task::none();
         }
@@ -554,6 +638,21 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
         Msg::Action(a) => return act(app, a),
     }
     Task::none()
+}
+
+/// Saves the screens choice and asks the compositor to use it now (off the
+/// UI thread); the menu stays open and says how it went.
+fn screens_changed(app: &mut App) -> Task<Message> {
+    if let Err(e) = app.ctx.save_config() {
+        tracing::warn!("saving the screens choice: {e}");
+    }
+    app.session_ask = Some(SessionAsk::Screens);
+    app.session_note = Some("Changing screens…".into());
+    let (screens, main) = (crate::session::Screens::parse(&app.ctx.config.console.screens), app.ctx.config.console.main_screen.clone());
+    Task::perform(
+        async move { tokio::task::spawn_blocking(move || crate::session::apply_screens(screens, &main)).await.unwrap_or_else(|e| Err(e.to_string())) },
+        |r| Message::Console(Msg::ScreensDone(r)),
+    )
 }
 
 /// Opens the library grid on the focused game (or the first one).

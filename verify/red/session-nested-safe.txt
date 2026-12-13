@@ -1,0 +1,8 @@
+FAIL  session-nested-safe. a defect seeded by hand made the check fail (code restored after)
+# defect (by hand): apps/hearth/src/session.rs: '    !nested || test_dirs' -> '    true'
+# command: cargo test -q -p hearth --bin hearth -- session::tests::a_nested_run_never_starts_a_real_desktop session::tests::x11_desktops_are_not_switched_to
+session::tests::a_nested_run_never_starts_a_real_desktop --- FAILED
+failures:
+thread 'session::tests::a_nested_run_never_starts_a_real_desktop' (136621) panicked at apps/hearth/src/session.rs:774:9:
+failures:
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 48 filtered out; finished in 0.00s

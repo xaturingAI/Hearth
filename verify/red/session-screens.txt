@@ -1,0 +1,8 @@
+FAIL  session-screens. a defect seeded by hand made the check fail (code restored after)
+# defect (by hand): apps/hearth/src/session.rs: '    if hearth_applied[name] ~= key then' -> '    if true then'
+# command: cargo test -q -p hearth --bin hearth -- session::tests::screens_choice_reads_and_round_trips session::tests::hyprland_files_start_hearth_and_end_with_it
+session::tests::screens_choice_reads_and_round_trips --- FAILED
+failures:
+thread 'session::tests::screens_choice_reads_and_round_trips' (136903) panicked at apps/hearth/src/session.rs:758:9:
+failures:
+test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 48 filtered out; finished in 0.00s

@@ -104,11 +104,34 @@ pub struct ConsoleConfig {
     /// In Hearth's login session: the desktop "Switch to desktop" starts
     /// (session file id, e.g. "plasma"); empty = ask.
     pub desktop_session: String,
+    /// Login session with more than one screen: `mirror` (the console on
+    /// every screen, the default), `extend` (console on the main screen,
+    /// the others beside it) or `single` (main screen only).
+    pub screens: String,
+    /// Main screen by output name (e.g. "HDMI-A-1"); empty = an external
+    /// screen if one is connected, else the built-in one.
+    pub main_screen: String,
+    /// Login session compositor: `auto` (Hyprland, then Cage, then
+    /// gamescope), or one of `hyprland`, `cage`, `gamescope`.
+    pub compositor: String,
+    /// GPU order for the compositor ("/dev/dri/card1:/dev/dri/card0");
+    /// empty = automatic (an NVIDIA card first when there are several:
+    /// copying frames into an NVIDIA card fails on FreeBSD).
+    pub drm_devices: String,
 }
 
 impl Default for ConsoleConfig {
     fn default() -> Self {
-        Self { layout: "home_tiles".into(), reduce_motion: false, theme: "default".into(), desktop_session: String::new() }
+        Self {
+            layout: "home_tiles".into(),
+            reduce_motion: false,
+            theme: "default".into(),
+            desktop_session: String::new(),
+            screens: "mirror".into(),
+            main_screen: String::new(),
+            compositor: "auto".into(),
+            drm_devices: String::new(),
+        }
     }
 }
 
@@ -122,23 +145,20 @@ pub struct NoticesConfig {
     pub epic_api: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+// Default: Steam start off (owner, 2026-12-10 and 2026-12-13): Hearth is
+// the Steam client; Valve's is started only on demand.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct SteamConfig {
     /// Steam home to use instead of `~/.steam/steam`.
     pub home: Option<PathBuf>,
-    /// Start the Steam client in the tray (`-silent`) when Hearth opens,
-    /// so Play on a Steam game starts at once and no Steam window shows.
+    /// Start the Steam client in the tray (`-silent`) when Hearth opens
+    /// (desktop window only; never in the login session). Off by default:
+    /// Hearth starts games with its own Steam client, and starts Valve's
+    /// only when a game needs it.
     pub start_with_hearth: bool,
 }
 
-impl Default for SteamConfig {
-    fn default() -> Self {
-        // On by default (user decision 2026-12-08): Steam stays hidden in
-        // the tray so Steam games start without a visible hand-off.
-        Self { home: None, start_with_hearth: true }
-    }
-}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

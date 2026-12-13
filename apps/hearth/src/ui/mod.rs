@@ -116,6 +116,11 @@ pub struct App {
     /// Login session: a power action or the desktop choice waiting for a
     /// confirm in the console menu.
     pub(crate) session_ask: Option<super::ui::console::SessionAsk>,
+    /// What the last login-session choice did ("Powering off…", or why
+    /// the system said no), shown at the top of the session menu.
+    pub(crate) session_note: Option<String>,
+    /// Login session: the screens connected (for the main screen choice).
+    pub(crate) session_screens: Vec<String>,
     /// Library chosen for new installs (None: most free space).
     install_library: Option<PathBuf>,
     /// Steam libraries for the install picker (refreshed on page open).
@@ -256,6 +261,8 @@ impl App {
             dl_filter: None,
             quit_ask: false,
             session_ask: None,
+            session_note: None,
+            session_screens: Vec::new(),
             install_library: None,
             libraries: Vec::new(),
             console: None,
@@ -284,7 +291,7 @@ impl App {
             Some(account) => app.steam_task(steam::Msg::Resume(account)),
             None => app.maybe_sync(),
         };
-        if app.ctx.config.steam.start_with_hearth && std::env::var_os("HEARTH_SCREENSHOT").is_none() {
+        if steam_autostart(&app.ctx.config, crate::session::in_session()) && std::env::var_os("HEARTH_SCREENSHOT").is_none() {
             match crate::launch::start_steam_silently() {
                 Ok(true) => tracing::info!("started Steam in the tray"),
                 Ok(false) => {}
@@ -292,6 +299,7 @@ impl App {
             }
         }
         let shot = app.debug_screenshot_setup();
+        let shot = Task::batch([shot, debug_session_action()]);
         let grey = app.grey_task();
         // The library on disk may have changed since the last sync (games
         // moved, drives mounted): re-read it now, it only takes a moment.
@@ -699,14 +707,14 @@ impl App {
                 use hearth_core::downloads::State;
                 let running = self.transfers.active().filter(|e| matches!(e.state, State::Downloading | State::Queued | State::Installing)).count();
                 if running == 0 || self.quit_ask {
-                    return iced::exit();
+                    return quit();
                 }
                 self.quit_ask = true;
                 if let Some(c) = self.console.as_mut() {
                     c.focus = console::Focus::Menu(0);
                 }
             }
-            Message::ExitAnyway => return iced::exit(),
+            Message::ExitAnyway => return quit(),
             Message::ExitCancel => self.quit_ask = false,
             Message::Noop => {}
             Message::MountCheck => {
@@ -900,7 +908,7 @@ impl App {
 
     /// Keeps the hidden Steam client running while the option is on.
     fn subscription(&self) -> iced::Subscription<Message> {
-        let keep_alive = if self.ctx.config.steam.start_with_hearth {
+        let keep_alive = if steam_autostart(&self.ctx.config, crate::session::in_session()) {
             iced::time::every(std::time::Duration::from_secs(30)).map(|_| Message::SteamKeepAlive)
         } else {
             iced::Subscription::none()
@@ -1056,6 +1064,58 @@ impl App {
     }
 }
 
+/// Closes Hearth. In the login session the process ends here, at once:
+/// leaving through iced waits for background work to wind down (measured
+/// 8 s of black screen with a cursor after Log out), and the session is
+/// waiting for this process to end. Nothing is lost: settings and the
+/// hand-over file are written before this is called, and a running game's
+/// files in the runtime folder are replaced at the next start.
+pub(crate) fn quit() -> Task<Message> {
+    if crate::session::in_session() {
+        tracing::warn!("session: Hearth closing now");
+        std::process::exit(0);
+    }
+    iced::exit()
+}
+
+/// Whether Hearth keeps Valve's Steam client running in the tray: only
+/// when the owner turned it on, and never in the login session (there
+/// Hearth is the console; Steam starts only when a game needs it).
+pub(crate) fn steam_autostart(config: &hearth_core::Config, in_session: bool) -> bool {
+    config.steam.start_with_hearth && !in_session
+}
+
+/// Test hook: `HEARTH_DEBUG_SESSION=logout|switch:<id>|poweroff|restart|screens|extend`
+/// picks that login-session choice a few seconds after start, as if chosen
+/// from the console menu (nested session tests; no controller needed).
+fn debug_session_action() -> Task<Message> {
+    use console::{Action, Msg, SessionAsk};
+    let Ok(what) = std::env::var("HEARTH_DEBUG_SESSION") else { return Task::none() };
+    let menu = |ask: Option<SessionAsk>| {
+        let mut v = vec![Message::Console(Msg::Action(Action::Menu))];
+        v.extend(ask.map(|a| Message::Console(Msg::SessionAsk(a))));
+        v
+    };
+    let msgs: Vec<Message> = match what.as_str() {
+        "logout" => vec![Message::Exit],
+        "poweroff" => vec![Message::Console(Msg::PowerNow(crate::session::Power::Off))],
+        "restart" => vec![Message::Console(Msg::PowerNow(crate::session::Power::Restart))],
+        "menu" => menu(None),
+        "screens" => menu(Some(SessionAsk::Screens)),
+        "extend" => [menu(Some(SessionAsk::Screens)), vec![Message::Console(Msg::SetScreens(crate::session::Screens::Extend))]].concat(),
+        s => match s.strip_prefix("switch:") {
+            Some(id) => vec![Message::Console(Msg::SwitchDesktop(id.to_owned()))],
+            None => return Task::none(),
+        },
+    };
+    tracing::warn!("debug: session choice {what} in 4 s");
+    let mut t = Task::perform(tokio::time::sleep(std::time::Duration::from_secs(4)), |_| Message::Noop);
+    for m in msgs {
+        t = t.chain(Task::done(m));
+    }
+    t
+}
+
 /// Change events from a theme folder (kqueue on FreeBSD through `notify`).
 /// The watcher lives as long as the stream: dropped when console mode or
 /// the theme folder changes.
@@ -1082,4 +1142,19 @@ fn watch_theme(dir: &PathBuf) -> impl iced::futures::Stream<Item = ()> + use<> {
             }
         }
     })
+}
+
+#[cfg(test)]
+mod session_steam_tests {
+    use super::steam_autostart;
+
+    #[test]
+    fn steam_never_starts_in_the_login_session() {
+        let mut c = hearth_core::Config::default();
+        assert!(!c.steam.start_with_hearth, "off by default");
+        assert!(!steam_autostart(&c, false));
+        c.steam.start_with_hearth = true;
+        assert!(steam_autostart(&c, false), "desktop window: the owner's choice");
+        assert!(!steam_autostart(&c, true), "login session: never, even when turned on");
+    }
 }

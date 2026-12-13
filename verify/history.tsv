@@ -860,3 +860,29 @@ ts	id	event	commit	hash	note	result
 2026-12-13T08:07:49Z	m4-authticket	run	25e6c34	a9d5d1c81f6d0a9b	exit 0, 0.4 s	holds
 2026-12-13T08:07:49Z	m4-auth-methods	run	25e6c34	cd44c2e4550564fc	exit 0, 0.7 s	holds
 2026-12-13T08:07:50Z	m4-encticket	run	25e6c34	cd44c2e4550564fc	exit 0, 0.8 s	holds
+2026-12-13T21:25:21Z	session-way-out	add	42b7d29	94246b4260858d8b	Every way out of the login session ends somewhere: Hyprland, then Cage, then gamescope, a chosen compositor first; the start script tells Hyprland to exit after Hearth whatever Hearth's status; when nothing shows Hearth a Wayland desktop starts (the remembered one, else the first), never an X11 one	unchecked
+2026-12-13T21:25:21Z	session-nested-safe	add	42b7d29	94246b4260858d8b	A desktop is started only from the login screen (no WAYLAND_DISPLAY/DISPLAY), or from a nested test run only for the test hook's own session files; X11 desktops are never handed over	unchecked
+2026-12-13T21:25:22Z	session-screens	add	42b7d29	94246b4260858d8b	The session's Hyprland config uses the Screens choice (mirror, extend, single) and main screen, re-applies it on reload and on a screen plugged in, and changes a screen only when it is not yet as wanted (no monitor.added loop); the choice round-trips through the config	unchecked
+2026-12-13T21:25:22Z	session-no-steam	add	42b7d29	75b81fe7fb5ff885	Hearth never starts Valve's Steam client in the login session, even with start_with_hearth on; the option is off by default	unchecked
+2026-12-13T21:25:30Z	session-way-out	amend	42b7d29	94246b4260858d8b	was {"property":"Every way out of the login session ends somewhere: Hyprland, then Cage, then gamescope, a chosen compositor first; the start script tells Hyprland to exit after Hearth whatever Hearth's status; when nothing shows Hearth a Wayland desktop starts (the remembered one, else the first), never an X11 one","covers":"apps/hearth/src/session.rs","command":"cargo test -q -p hearth --bin hearth session::tests::wrappers_hyprland_then_cage_then_gamescope session::tests::hyprland_files_start_hearth_and_end_with_it session::tests::desktop_fallback_and_environment","level":"sampled"} evidence: command fixed: cargo takes test names after --	unchecked
+2026-12-13T21:25:31Z	session-nested-safe	amend	42b7d29	94246b4260858d8b	was {"property":"A desktop is started only from the login screen (no WAYLAND_DISPLAY/DISPLAY), or from a nested test run only for the test hook's own session files; X11 desktops are never handed over","covers":"apps/hearth/src/session.rs","command":"cargo test -q -p hearth --bin hearth session::tests::a_nested_run_never_starts_a_real_desktop session::tests::x11_desktops_are_not_switched_to","level":"sampled"} evidence: command fixed: cargo takes test names after --	unchecked
+2026-12-13T21:25:31Z	session-screens	amend	42b7d29	94246b4260858d8b	was {"property":"The session's Hyprland config uses the Screens choice (mirror, extend, single) and main screen, re-applies it on reload and on a screen plugged in, and changes a screen only when it is not yet as wanted (no monitor.added loop); the choice round-trips through the config","covers":"apps/hearth/src/session.rs","command":"cargo test -q -p hearth --bin hearth session::tests::screens_choice_reads_and_round_trips session::tests::hyprland_files_start_hearth_and_end_with_it","level":"sampled"} evidence: command fixed: cargo takes test names after --	unchecked
+2026-12-13T21:25:31Z	session-way-out	run	42b7d29	94246b4260858d8b	exit 0, 0.5 s	holds
+2026-12-13T21:25:32Z	session-nested-safe	run	42b7d29	94246b4260858d8b	exit 0, 0.6 s	holds
+2026-12-13T21:25:33Z	session-screens	run	42b7d29	94246b4260858d8b	exit 0, 0.6 s	holds
+2026-12-13T21:25:34Z	session-no-steam	run	42b7d29	75b81fe7fb5ff885	exit 0, 0.7 s	holds
+2026-12-13T21:44:15Z	session-nested-safe	amend	42b7d29	4555fbd84cdf6eb8	was {"property":"A desktop is started only from the login screen (no WAYLAND_DISPLAY/DISPLAY), or from a nested test run only for the test hook's own session files; X11 desktops are never handed over","covers":"apps/hearth/src/session.rs","command":"cargo test -q -p hearth --bin hearth -- session::tests::a_nested_run_never_starts_a_real_desktop session::tests::x11_desktops_are_not_switched_to","level":"sampled"} evidence: judge M4: nested runs must not reach real power either	unchecked
+2026-12-13T21:44:22Z	session-way-out	run	42b7d29	4555fbd84cdf6eb8	exit 0, 5.9 s	holds
+2026-12-13T21:44:28Z	session-nested-safe	run	42b7d29	4555fbd84cdf6eb8	exit 0, 0.6 s	holds
+2026-12-13T21:44:29Z	session-screens	run	42b7d29	4555fbd84cdf6eb8	exit 0, 0.5 s	holds
+2026-12-13T21:44:29Z	session-no-steam	run	42b7d29	75b81fe7fb5ff885	exit 0, 0.4 s	holds
+2026-12-13T21:44:36Z	session-way-out	sync	42b7d29	4555fbd84cdf6eb8	read: judge fixes changed arrange(), SESSION_DIRS, power guard; check reran	holds
+2026-12-13T21:44:36Z	session-screens	sync	42b7d29	4555fbd84cdf6eb8	read: arrange() now memoises per screen, monitor.removed, window on main screen; check reran	holds
+2026-12-13T21:44:36Z	session-way-out	run	42b7d29	4555fbd84cdf6eb8	exit 0, 0.5 s	holds
+2026-12-13T21:44:37Z	session-nested-safe	run	42b7d29	4555fbd84cdf6eb8	exit 0, 0.4 s	holds
+2026-12-13T21:44:37Z	session-screens	run	42b7d29	4555fbd84cdf6eb8	exit 0, 0.4 s	holds
+2026-12-13T21:44:38Z	session-no-steam	run	42b7d29	75b81fe7fb5ff885	exit 0, 0.4 s	holds
+2026-12-13T21:44:46Z	session-way-out	run	42b7d29	4555fbd84cdf6eb8	exit 0, 0.5 s	holds
+2026-12-13T21:44:47Z	session-nested-safe	run	42b7d29	4555fbd84cdf6eb8	exit 0, 0.5 s	holds
+2026-12-13T21:44:47Z	session-screens	run	42b7d29	4555fbd84cdf6eb8	exit 0, 0.5 s	holds
+2026-12-13T21:44:48Z	session-no-steam	run	42b7d29	75b81fe7fb5ff885	exit 0, 0.5 s	holds

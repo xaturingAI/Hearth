@@ -298,6 +298,12 @@ enum SessionAction {
     DesktopFile,
     /// List the desktops "Switch to desktop" can start.
     Desktops,
+    /// Write the session's files (Hyprland config, start script) into DIR
+    /// and print what the login session would start, without starting it.
+    Preview {
+        #[arg(long, default_value = "hearth-session-preview")]
+        dir: std::path::PathBuf,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -334,15 +340,21 @@ enum SteamAction {
 }
 
 fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("HEARTH_LOG")
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
-        )
-        .with_writer(std::io::stderr)
-        .init();
-
     let cli = Cli::parse();
+    // The login session logs to its own file (SDDM's log is overwritten at
+    // the next login); everything it starts writes there too.
+    let session_log = matches!(cli.command, Some(Command::Session { action: SessionAction::Run })).then(session::open_log).flatten();
+    let filter = || {
+        tracing_subscriber::EnvFilter::try_from_env("HEARTH_LOG").unwrap_or_else(|_| {
+            tracing_subscriber::EnvFilter::new(if session_log.is_some() { "warn,hearth::session=info" } else { "warn" })
+        })
+    };
+    match session_log.as_ref().and_then(|f| f.try_clone().ok()) {
+        Some(f) => tracing_subscriber::fmt().with_env_filter(filter()).with_ansi(false).with_writer(std::sync::Mutex::new(f)).init(),
+        // In the session stderr is the session log: no colour codes in it.
+        None => tracing_subscriber::fmt().with_env_filter(filter()).with_ansi(!session::in_session()).with_writer(std::io::stderr).init(),
+    }
+
     if cli.doctor {
         let report = doctor::run()?;
         print!("{}", report.render());
@@ -353,14 +365,26 @@ fn main() -> anyhow::Result<()> {
     }
     match cli.command {
         Some(Command::Session { action }) => match action {
-            SessionAction::Run => session::run(),
+            SessionAction::Run => session::run(session_log.as_ref()),
             SessionAction::DesktopFile => {
                 print!("{}", session::desktop_file(&std::env::current_exe()?));
                 Ok(())
             }
             SessionAction::Desktops => {
                 for d in session::desktops() {
-                    println!("{:<12} {}{}", d.id, d.name, if d.wayland { "" } else { " (X11)" });
+                    println!("{:<12} {}{}", d.id, d.name, if d.switchable() { "" } else { " (X11: from the login screen only)" });
+                }
+                Ok(())
+            }
+            SessionAction::Preview { dir } => {
+                let setup = session::setup(std::path::absolute(&dir)?)?;
+                session::write_session_files(&setup)?;
+                println!("files      {}", setup.dir.display());
+                println!("screens    {:?}, main screen {}", setup.screens, if setup.main_screen.is_empty() { "automatic" } else { &setup.main_screen });
+                println!("GPU order  {}", setup.drm_devices.as_deref().unwrap_or("compositor's choice"));
+                for (i, w) in session::wrappers(&setup, session::on_path).iter().enumerate() {
+                    let env: Vec<String> = w.env.iter().map(|(k, v)| format!("{k}={v}")).collect();
+                    println!("{}. {:<10} {} {}", i + 1, w.name, env.join(" "), w.argv.join(" "));
                 }
                 Ok(())
             }
@@ -489,13 +513,24 @@ fn main() -> anyhow::Result<()> {
                     .status();
                 anyhow::bail!("Hearth could not start: {msg}");
             }
-            ui::run(if cli.console {
+            let r = ui::run(if cli.console {
                 ui::Mode::Console
             } else if cli.mini {
                 ui::Mode::Mini
             } else {
                 ui::Mode::Desktop
-            })
+            });
+            if session::in_session() {
+                // The login session waits for this process: end it now that
+                // the window is gone, instead of waiting for background work
+                // (seen: 8 s of black screen with a cursor after Log out).
+                tracing::warn!("session: Hearth's window closed; exiting ({})", if r.is_ok() { "ok" } else { "error" });
+                if let Err(e) = &r {
+                    tracing::error!("{e:#}");
+                }
+                std::process::exit(i32::from(r.is_err()));
+            }
+            r
         }
     }
 }

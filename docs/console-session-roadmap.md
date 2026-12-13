@@ -6,7 +6,15 @@ games) can also run full screen inside it, with layouts and themes changed
 like a Linux rice. Like what Sony built on FreeBSD for the PS5, but our
 own, from scratch, without anyone's code.
 
-## Architecture (decided 2026-12-13)
+## Update (2026-12-13 evening)
+
+The login session now runs Hearth inside **Hyprland** with a config Hearth
+writes at every login (both screens, mirrored by default; a Screens
+setting in the console menu; NVIDIA card first). Cage, then gamescope, are
+the fallbacks. gamescope stays the plan for the quick menu over games once
+its FreeBSD port stops crashing. Bugs: the table in `PICK-UP-HERE.md`.
+
+## Architecture (decided 2026-12-13, morning)
 
 - **Compositor: gamescope**, not one of Hearth's own (owner's call). Hearth
   is the *shell*; gamescope draws. This is the SteamOS model: the shell

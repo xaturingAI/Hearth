@@ -1,0 +1,8 @@
+FAIL  session-no-steam. a defect seeded by hand made the check fail (code restored after)
+# defect (by hand): apps/hearth/src/ui/mod.rs: '    config.steam.start_with_hearth && !in_session' -> '    config.steam.start_with_hearth'
+# command: cargo test -q -p hearth --bin hearth session_steam_tests
+ui::session_steam_tests::steam_never_starts_in_the_login_session --- FAILED
+failures:
+thread 'ui::session_steam_tests::steam_never_starts_in_the_login_session' (137193) panicked at apps/hearth/src/ui/mod.rs:1158:9:
+failures:
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 49 filtered out; finished in 0.00s

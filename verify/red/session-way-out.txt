@@ -1,0 +1,9 @@
+FAIL  session-way-out. a defect seeded by hand made the check fail (code restored after)
+# defect (by hand): apps/hearth/src/session.rs: '         hyprctl eval 'hl.dispatch(hl.dsp.exit())' >/dev/null 2>&1 || hyprctl dispatch exit >/dev/null 2>&1\n\
+' -> ''
+# command: cargo test -q -p hearth --bin hearth -- session::tests::wrappers_hyprland_then_cage_then_gamescope session::tests::hyprland_files_start_hearth_and_end_with_it session::tests::desktop_fallback_and_environment
+session::tests::hyprland_files_start_hearth_and_end_with_it --- FAILED
+failures:
+thread 'session::tests::hyprland_files_start_hearth_and_end_with_it' (136332) panicked at apps/hearth/src/session.rs:715:82:
+failures:
+test result: FAILED. 2 passed; 1 failed; 0 ignored; 0 measured; 47 filtered out; finished in 0.00s
