@@ -76,6 +76,11 @@ fn est(s: &str, size: f32) -> f32 {
     s.chars().count() as f32 * size * 0.6
 }
 
+/// Mixes two colours (k = 0: `a`, 1: `b`), opaque.
+fn mix3(a: Color, b: Color, k: f32) -> Color {
+    Color { r: a.r + (b.r - a.r) * k, g: a.g + (b.g - a.g) * k, b: a.b + (b.b - a.b) * k, a: 1.0 }
+}
+
 fn ease_out(p: f32) -> f32 {
     1.0 - (1.0 - p.clamp(0.0, 1.0)).powi(3)
 }
@@ -474,6 +479,25 @@ impl Scene<'_> {
         self.text(f, format!("{} · Open", self.btn(Btn::A)), pill.center(), 13.0, INTER_SEMI, a(p.bg[1], alpha), TextAlign::Center, Vertical::Center);
 
         // The stones.
+        // Ley lines (theme): dashed links between neighbouring runes, under
+        // the stones and stopping short of them.
+        if self.app.theme.theme.runes.ley_lines {
+            let n = RUNES.len();
+            for i in 0..n {
+                let (p0, p1) = (Self::stone_center(i), Self::stone_center((i + 1) % n));
+                let d = p0.distance(p1).max(1.0);
+                let (ux, uy) = ((p1.x - p0.x) / d, (p1.y - p0.y) / d);
+                let gap = 44.0;
+                if d > 2.0 * gap {
+                    let la = open_ms.map_or(alpha, |ms| ease_out((ms - i as f32 * 22.0) / 240.0));
+                    self.mesh_stroke(
+                        f,
+                        &Path::line(Point::new(p0.x + ux * gap, p0.y + uy * gap), Point::new(p1.x - ux * gap, p1.y - uy * gap)),
+                        Stroke { style: stroke::Style::Solid(Color { a: 0.35 * la, ..p.accent }), width: 1.2, line_dash: stroke::LineDash { segments: &[6.0, 5.0], offset: 0 }, ..Stroke::default() },
+                    );
+                }
+            }
+        }
         let pop = match self.r.moved {
             Some(at) if !self.reduce => (at.elapsed().as_millis() as f32 / super::POP_MS as f32).min(1.0),
             _ => 1.0,
@@ -494,9 +518,9 @@ impl Scene<'_> {
                     self.halo(f, px, sc, rad, halo, 0.6, acc, alpha * breath);
                 }
             }
-            self.mesh_fill(f, &Path::circle(sc, rad), a(if on { p.stone_focus } else { p.stone_idle }, alpha));
+            self.mesh_fill(f, &self.stone(sc, rad), a(if on { p.stone_focus } else { p.stone_idle }, alpha));
             let border = if on { Stroke::default().with_color(a(acc, alpha)).with_width(2.0) } else { Stroke::default().with_color(Color { a: 0.28 * alpha, ..acc }).with_width(1.0) };
-            self.mesh_stroke(f, &Path::circle(sc, rad), border);
+            self.mesh_stroke(f, &self.stone(sc, rad), border);
             let gsz = 34.0;
             let gat = Point::new(sc.x - gsz / 2.0, sc.y - gsz / 2.0);
             if on {
@@ -505,6 +529,24 @@ impl Scene<'_> {
             self.glyph(f, i, gat, gsz, 2.6, a(if on { acc } else { p.glyph_idle }, alpha));
             let label = tracked(&rune.name.to_uppercase());
             self.text(f, label, Point::new(sc.x, sc.y + rad + 8.0), 13.0, if on { INTER_SEMI } else { INTER_MED }, a(if on { p.text } else { p.text_dimmer }, alpha), TextAlign::Center, Vertical::Top);
+        }
+    }
+
+    /// A rune stone: a circle, or a diamond (rotated square) of the same
+    /// visual weight, by theme.
+    fn stone(&self, c: Point, rad: f32) -> Path {
+        match self.app.theme.theme.runes.stone_shape {
+            hearth_theme::StoneShape::Circle => Path::circle(c, rad),
+            hearth_theme::StoneShape::Diamond => {
+                let r = rad * 1.18;
+                Path::new(|b| {
+                    b.move_to(Point::new(c.x, c.y - r));
+                    b.line_to(Point::new(c.x + r, c.y));
+                    b.line_to(Point::new(c.x, c.y + r));
+                    b.line_to(Point::new(c.x - r, c.y));
+                    b.close();
+                })
+            }
         }
     }
 
@@ -785,7 +827,8 @@ impl Scene<'_> {
             }
             Shown::Toggle(on) => {
                 let track = Rectangle::new(Point::new(right - 56.0, mid - 15.0), Size::new(56.0, 30.0));
-                let off_col = Color { r: 0.725, g: 0.651, b: 0.518, a: 1.0 };
+                // Off track: the page rule a little darker (from the theme).
+                let off_col = mix3(p.rule, p.ink, 0.08);
                 // A toggle that just changed slides its knob (180 ms).
                 let t = match self.r.changed {
                     Some((pg, row, at)) if pg == self.r.focus && row == n && !self.reduce => ease_out(at.elapsed().as_millis() as f32 / super::SLIDE_MS as f32),
@@ -800,12 +843,12 @@ impl Scene<'_> {
                     self.mesh_stroke(f, &Path::rounded_rectangle(track.position(), track.size(), 15.0.into()), Stroke::default().with_color(a(p.ink_soft, 0.55 * k)).with_width(1.5));
                 }
                 let kx = track.x + 3.0 + 12.0 + pos * (track.width - 6.0 - 24.0);
-                self.mesh_fill(f, &Path::circle(Point::new(kx, mid), 12.0), a(Color::from_rgb8(0xff, 0xf8, 0xea), k));
+                self.mesh_fill(f, &Path::circle(Point::new(kx, mid), 12.0), a(mix3(p.parchment, Color::WHITE, 0.6), k));
             }
             Shown::Slider { at, of, label } => {
                 let tx = right - 84.0 - 160.0;
                 let track = Rectangle::new(Point::new(tx, mid - 3.0), Size::new(160.0, 6.0));
-                self.mesh_fill(f, &Path::rounded_rectangle(track.position(), track.size(), 3.0.into()), a(Color::from_rgb8(0xcd, 0xb9, 0x95), k));
+                self.mesh_fill(f, &Path::rounded_rectangle(track.position(), track.size(), 3.0.into()), a(p.rule, k));
                 let frac = if of > 1 { at as f32 / (of - 1) as f32 } else { 0.0 };
                 self.mesh_fill(f, &Path::rounded_rectangle(track.position(), Size::new(160.0 * frac, 6.0), 3.0.into()), a(p.control, k));
                 self.mesh_fill(f, &Path::circle(Point::new(tx + 160.0 * frac, mid), 8.0), a(p.control, k));
@@ -953,7 +996,7 @@ impl Scene<'_> {
         };
         self.text(f, tracked(&crumb), Point::new(48.0 + 150.0, 43.0), 15.0, INTER, p.text_dim, TextAlign::Left, Vertical::Center);
         let clock = &self.con.clock;
-        self.text(f, clock.as_str(), Point::new(W - 48.0, 42.0), 15.0, INTER, Color::from_rgb8(0xd9, 0xc8, 0xae), TextAlign::Right, Vertical::Center);
+        self.text(f, clock.as_str(), Point::new(W - 48.0, 42.0), 15.0, INTER, p.text_soft, TextAlign::Right, Vertical::Center);
         let pill = self.pill_rect();
         self.top_stroke(f, &Path::rounded_rectangle(pill.position(), pill.size(), 10.0.into()), Stroke::default().with_color(Color { a: 0.3, ..p.accent }).with_width(1.0));
         let label = format!("{} · Glow {}", self.btn(Btn::Y), if self.glow { "on" } else { "off" });
@@ -1000,7 +1043,7 @@ impl Scene<'_> {
             }
         }
         if let Some(e) = &self.app.theme_error {
-            self.text(f, format!("Theme not applied: {e}"), Point::new(48.0, mid), 13.0, INTER, Color::from_rgb8(0xf2, 0xc1, 0x4e), TextAlign::Left, Vertical::Center);
+            self.text(f, format!("Theme not applied: {e}"), Point::new(48.0, mid), 13.0, INTER, c(self.app.theme.theme.colors.warning), TextAlign::Left, Vertical::Center);
         }
     }
 

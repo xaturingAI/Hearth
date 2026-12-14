@@ -172,6 +172,14 @@ pub enum Particle {
     None,
 }
 
+/// Shape of the Settings rune stones.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StoneShape {
+    Circle,
+    Diamond,
+}
+
 /// The Settings screen ("Hearth Runes"): colours of the circle view.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -190,6 +198,10 @@ pub struct Runes {
     pub embers: bool,
     pub particle: Particle,
     pub glyph_set: String,
+    /// `circle` (hearth stones) or `diamond` (ice shards).
+    pub stone_shape: StoneShape,
+    /// Dashed lines joining neighbouring runes around the ring.
+    pub ley_lines: bool,
     pub page: RunesPage,
 }
 
@@ -382,6 +394,19 @@ pub fn watch(dir: &Path, mut changed: impl FnMut() + Send + 'static) -> notify::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn winter_ice_parses_and_validates() {
+        let t = parse(include_str!("../../../themes/winter-ice/theme.toml")).unwrap();
+        assert_eq!(t.theme.name, "Winter Ice");
+        assert_eq!(t.runes.stone_shape, StoneShape::Diamond);
+        assert!(t.runes.ley_lines);
+        assert_eq!(t.runes.particle, Particle::Snow);
+        assert_eq!(t.runes.accent, Rgba::parse("#8fe3d6").unwrap());
+        assert!(validate(&t, None).is_empty(), "{:?}", validate(&t, None));
+        let d = parse("").unwrap();
+        assert_eq!((d.runes.stone_shape, d.runes.ley_lines), (StoneShape::Circle, false), "default stays the hearth look");
+    }
 
     #[test]
     fn runes_defaults_and_overrides() {

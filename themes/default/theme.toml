@@ -60,6 +60,8 @@ glow_strength = "warm"    # off | soft | warm | blaze
 embers = true             # forced off when glow is off
 particle = "ember"        # ember (rising) | snow (falling) | none
 glyph_set = "default"     # only "default" so far
+stone_shape = "circle"    # circle | diamond
+ley_lines = false         # dashed lines joining the runes
 
 [runes.page]
 parchment = "#e9dcc0"

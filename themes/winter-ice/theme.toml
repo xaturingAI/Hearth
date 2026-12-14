@@ -1,0 +1,47 @@
+# Winter Ice: Hearth's cold theme. The same shell as the default, frozen:
+# ice-teal light instead of embers, diamond stones, falling snow, and runes
+# joined by faint ley lines. Install: copy this folder to
+# ~/.local/share/hearth/themes/winter-ice/ and pick it in Settings →
+# Rice → Shell backdrop (or set `theme = "winter-ice"` under [console]).
+
+[theme]
+name = "Winter Ice"
+author = "Hearth"
+
+[colors]
+accent = "#8fe3d6"
+background = "#080c11"
+surface = "#0d151ed0"
+text = "#e3eef2"
+text_dim = "#93a9b6"
+focus_ring = "#8fe3d6"
+button = "#e3eef22e"
+button_focused = "#e3eef2"
+button_text_focused = "#080c11"
+
+[console]
+backdrop_dim = 0.62
+
+[runes]
+accent = "#8fe3d6"
+bg_inner = "#1b2c3c"
+bg_mid = "#0d151e"
+bg_outer = "#080c11"
+text = "#e3eef2"
+text_dim = "#93a9b6"
+stone_idle = "#122030"
+stone_focus = "#1d3a4a"
+glyph_idle = "#a9c2cf"
+particle = "snow"
+stone_shape = "diamond"
+ley_lines = true
+
+# Frosted vellum instead of warm parchment.
+[runes.page]
+parchment = "#e4ecef"
+parchment_edge = "#c8d6dc"
+ink = "#16222b"
+ink_soft = "#3a4b57"
+ink_accent = "#2c6c78"
+rule = "#b2c3ca"
+control = "#3a8794"
