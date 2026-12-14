@@ -739,6 +739,12 @@ pub fn transition_len(t: Trans, reduce: bool) -> Duration {
     }
 }
 
+/// Where focus lands on a page: its first row that is built (a stub
+/// would greet you with "not yet").
+pub fn first_working_row(page: usize) -> usize {
+    RUNES.get(page).and_then(|r| r.rows.iter().position(|d| !matches!(d.bind, Bind::Todo(_)))).unwrap_or(0)
+}
+
 /// Moves `i` by `d` around a ring of `n`.
 pub fn ring_step(i: usize, n: usize, d: i32) -> usize {
     if n == 0 {
@@ -934,7 +940,7 @@ fn turn_to(app: &mut App, page: usize) {
         if r.focus != page {
             r.turn_dir = if page == ring_step(r.focus, RUNES.len(), -1) || (page < r.focus && page != ring_step(r.focus, RUNES.len(), 1)) { -1 } else { 1 };
             r.focus = page;
-            r.row = 0;
+            r.row = first_working_row(page);
             r.picker = None;
             r.trans = Some((Trans::Turn, Instant::now()));
         }
@@ -1029,7 +1035,7 @@ pub fn act(app: &mut App, a: Action) -> Task<Message> {
             Action::Confirm => {
                 with(app, |r| {
                     r.view = View::Book;
-                    r.row = 0;
+                    r.row = first_working_row(r.focus);
                     r.rail = false;
                     r.note = None;
                     r.trans = Some((Trans::Open, Instant::now()));
@@ -1202,6 +1208,13 @@ mod tests {
                 assert!(ok, "{} / {}: kind {:?} but shows {:?}", rune.name, def.label, def.kind, shown(&cfg, &env, def.bind));
             }
         }
+    }
+
+    #[test]
+    fn pages_open_on_a_working_row() {
+        assert_eq!(RUNES[9].rows[first_working_row(9)].label, "Return to desktop", "Power opens away from Quit and the stubs");
+        assert_eq!(first_working_row(1), 0, "Audio has no working rows yet: the first one");
+        assert_eq!(first_working_row(0), 0);
     }
 
     #[test]

@@ -56,7 +56,9 @@ pub enum Event {
     Connected { pad: u32, name: String, kind: PadKind },
     Disconnected { pad: u32 },
     /// A button went down, or a held direction repeated (`repeat`).
-    Press { pad: u32, button: Button, repeat: bool },
+    /// `stick`: the direction came from the left stick, not the d-pad
+    /// (both navigate; the controller test tells them apart).
+    Press { pad: u32, button: Button, repeat: bool, stick: bool },
     Release { pad: u32, button: Button },
     /// The backend could not start (no libSDL3, init failed).
     Unavailable(String),

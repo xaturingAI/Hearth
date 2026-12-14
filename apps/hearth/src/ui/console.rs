@@ -193,6 +193,18 @@ pub struct Console {
 /// One pad's raw sticks and triggers: (pad, left x/y, right x/y, LT/RT).
 pub type PadAxes = (u32, (i16, i16), (i16, i16), (i16, i16));
 
+/// A left-stick direction (the stick also moves Hearth's focus).
+pub fn stick_name(b: Button) -> String {
+    match b {
+        Button::Up => "Left stick up",
+        Button::Down => "Left stick down",
+        Button::Left => "Left stick left",
+        Button::Right => "Left stick right",
+        _ => "Left stick",
+    }
+    .to_owned()
+}
+
 /// A button's name as printed on the pad in use (controller test).
 pub fn button_name(b: Button, kind: Option<PadKind>) -> String {
     let face = |xbox: &'static str, ps: &'static str, nin: &'static str| match kind {
@@ -617,9 +629,9 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
                 }
                 c.toast = Some((format!("Controller unplugged: {name}"), Instant::now()));
             }
-            PadEvent::Press { pad, button, .. } => {
+            PadEvent::Press { pad, button, stick, .. } => {
                 c.last_input = c.pads.iter().find(|p| p.0 == pad).map(|p| p.2).or(Some(PadKind::Generic));
-                c.last_button = Some(button_name(button, c.last_input));
+                c.last_button = Some(if stick { stick_name(button) } else { button_name(button, c.last_input) });
                 if let Some(a) = action_for_button(button) {
                     return update(app, Msg::Action(a));
                 }

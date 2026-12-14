@@ -673,7 +673,8 @@ impl Scene<'_> {
             }
             if self.r.picker.is_some() {
             self.ornament(f, Point::new(x + 48.0, foot - 70.0), k);
-            self.text(f, format!("Choose one: {} picks it, {} goes back", self.btn(Btn::A), self.btn(Btn::B)), Point::new(x, foot - 54.0), 16.0, INTER_MED, a(p.ink_soft, k), TextAlign::Left, Vertical::Top);
+            let what = self.r.picker.and_then(|(row, _)| RUNES[i].rows.get(row)).map_or("", |d| d.label);
+            self.text(f, format!("Choosing: {what}"), Point::new(x, foot - 54.0), 16.0, INTER_MED, a(p.ink_soft, k), TextAlign::Left, Vertical::Top);
         }
         self.text(f, format!("Page {} of {}", i + 1, RUNES.len()), Point::new(x, foot), 14.0, INTER, a(p.ink_soft, alpha * 0.85), TextAlign::Left, Vertical::Bottom);
 
@@ -705,7 +706,16 @@ impl Scene<'_> {
                 Some(at) => 1.0 - ((at.elapsed().as_millis() as f32 - super::SAVED_MS as f32) / 400.0).clamp(0.0, 1.0),
                 None => 1.0,
             };
-            if let Some(note) = self.r.note.as_ref().filter(|_| note_k > 0.0) {
+            let saved = self.r.note.as_deref() == Some("Saved");
+            if saved && note_k > 0.0 && self.r.picker.is_none() && !self.r.test
+                && let Some((pg, row, _)) = self.r.changed
+                && pg == self.r.focus
+            {
+                // "✓ Saved" under the label of the row that changed.
+                let rect = Self::row_rect(row);
+                self.text(f, "✓ Saved", Point::new(rect.x, rect.y + rect.height - 4.0), 12.0, INTER_SEMI, a(p.control, k * note_k), TextAlign::Left, Vertical::Bottom);
+            }
+            if let Some(note) = self.r.note.as_ref().filter(|_| note_k > 0.0 && !saved) {
                 let k = k * note_k;
                 let ny = BOOK.y + BOOK.height - 40.0;
                 self.put_text(f, Text {
@@ -783,6 +793,7 @@ impl Scene<'_> {
                 };
                 let pos = if on { t } else { 1.0 - t };
                 let mix = |p0: Color, p1: Color, k: f32| Color { r: p0.r + (p1.r - p0.r) * k, g: p0.g + (p1.g - p0.g) * k, b: p0.b + (p1.b - p0.b) * k, a: 1.0 };
+                let off_col = mix(off_col, p.ink, 0.22);
                 self.mesh_fill(f, &Path::rounded_rectangle(track.position(), track.size(), 15.0.into()), a(mix(off_col, p.control, pos), k));
                 if pos < 0.5 {
                     // Off: an ink outline, so it reads on the focused band too.

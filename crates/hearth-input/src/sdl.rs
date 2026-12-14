@@ -192,7 +192,7 @@ fn run(send: &mut impl FnMut(Event) -> bool, note: &mut impl FnMut(Note) -> bool
                             p.dpad.push(b);
                             vec![]
                         }
-                        (Some(b), _) => vec![Event::Press { pad: id, button: b, repeat: false }],
+                        (Some(b), _) => vec![Event::Press { pad: id, button: b, repeat: false, stick: false }],
                         _ => vec![],
                     }
                 }
@@ -226,8 +226,9 @@ fn run(send: &mut impl FnMut(Event) -> bool, note: &mut impl FnMut(Note) -> bool
         let now = Instant::now();
         for (&id, p) in pads.iter_mut() {
             let held = p.dpad.last().copied().or(p.stick);
+            let stick = p.dpad.is_empty() && p.stick.is_some();
             if let Some((button, repeat)) = p.repeat.update(held, now)
-                && !send(Event::Press { pad: id, button, repeat })
+                && !send(Event::Press { pad: id, button, repeat, stick })
             {
                 return Ok(());
             }
@@ -257,7 +258,7 @@ fn axis_motion(id: u32, p: &mut Pad, axis: Axis, value: i16) -> Vec<Event> {
             if now != *was {
                 *was = now;
                 let button = if left { Button::LeftTrigger } else { Button::RightTrigger };
-                out.push(if now { Event::Press { pad: id, button, repeat: false } } else { Event::Release { pad: id, button } });
+                out.push(if now { Event::Press { pad: id, button, repeat: false, stick: false } } else { Event::Release { pad: id, button } });
             }
         }
         _ => {}
