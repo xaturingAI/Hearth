@@ -886,3 +886,8 @@ ts	id	event	commit	hash	note	result
 2026-12-13T21:44:47Z	session-nested-safe	run	42b7d29	4555fbd84cdf6eb8	exit 0, 0.5 s	holds
 2026-12-13T21:44:47Z	session-screens	run	42b7d29	4555fbd84cdf6eb8	exit 0, 0.5 s	holds
 2026-12-13T21:44:48Z	session-no-steam	run	42b7d29	75b81fe7fb5ff885	exit 0, 0.5 s	holds
+2026-12-14T00:25:50Z	runes-rows-truth	add	8ebef1c	eafcdffa82832e3f	Every console Settings row shows exactly what config.toml holds, saves exactly what it shows (save+load round trip), changes only its own setting, stubs and refused changes change nothing, and screens rows in the login session write nothing before the trial is kept	unchecked
+2026-12-14T00:25:53Z	runes-rows-truth	run	8ebef1c	eafcdffa82832e3f	exit 0, 421.6 s	holds
+2026-12-14T00:37:36Z	runes-rows-truth	run	51d7859	defedc906bafdb20	exit 0, 0.9 s	holds
+2026-12-14T00:37:44Z	runes-rows-truth	sync	51d7859	defedc906bafdb20	read the tightened test (exact saved choice, stubs refuse, glow/flicker apart); 6 hand-planted defects all caught	holds
+2026-12-14T00:37:53Z	runes-rows-truth	run	51d7859	defedc906bafdb20	exit 0, 0.9 s	holds

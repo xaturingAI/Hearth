@@ -1,0 +1,21 @@
+# runes-rows-truth: failing runs on 6 hand-planted defects (one per throwaway git-archive copy of 51d7859), all caught
+FAIL (caught) scale-off-by-a-bit :: thread 'ui::console::runes::tests::must_not_break_rows_tell_the_truth' (171836) panicked at apps/hearth/src/ui/console_runes.rs:1332:29:
+FAIL (caught) compositor-touches-main :: thread 'ui::console::runes::tests::must_not_break_rows_tell_the_truth' (172468) panicked at apps/hearth/src/ui/console_runes.rs:1317:25:
+FAIL (caught) flicker-reads-glow :: thread 'ui::console::runes::tests::must_not_break_rows_tell_the_truth' (173006) panicked at apps/hearth/src/ui/console_runes.rs:1291:13:
+FAIL (caught) stub-claims-save :: thread 'ui::console::runes::tests::must_not_break_rows_tell_the_truth' (173598) panicked at apps/hearth/src/ui/console_runes.rs:1320:29:
+FAIL (caught) session-writes-early :: thread 'ui::console::runes::tests::must_not_break_rows_tell_the_truth' (174078) panicked at apps/hearth/src/ui/console_runes.rs:1346:13:
+FAIL (caught) stick-writes-trigger :: thread 'ui::console::runes::tests::must_not_break_rows_tell_the_truth' (174517) panicked at apps/hearth/src/ui/console_runes.rs:1316:25:
+
+## compositor-touches-main (full output)
+thread 'ui::console::runes::tests::must_not_break_rows_tell_the_truth' (172468) panicked at apps/hearth/src/ui/console_runes.rs:1317:25:
+assertion `left == right` failed: Session / Compositor: changed another setting
+  left: Config { steam: SteamConfig { home: None, start_with_hearth: false }, runners: RunnersConfig { custom: [], default: Some("/opt/runners/wine-ge"), repos: [] }, scan_roots: [], notices: NoticesConfig { unofficial_api: false, epic_api: false }, console: ConsoleConfig { layout: "home_tiles", reduce_motion: false, theme: "winter-ice", desktop_session: "", screens: "extend", main_screen: "HDMI-A-1", compositor: "auto", drm_devices: "" }, nexus: NexusConfig { sso_application: "" }, loot: LootConfig { masterlists: {}, prelude: "" }, ui: UiConfig { scale: 1.25 }, library: LibraryConfig { show_unreal_engine: false, show_duplicates: false }, epic: EpicConfig { install_root: None }, runes: RunesConfig { glow: Some(true), glow_strength: "blaze", flicker: Some(false), ink: "#2f5d57" }, controllers: ControllersConfig { stick_percent: 40, trigger_percent: 80, left_center: [0, 0] } }
+ right: Config { steam: SteamConfig { home: None, start_with_hearth: false }, runners: RunnersConfig { custom: [], default: Some("/opt/runners/wine-ge"), repos: [] }, scan_roots: [], notices: NoticesConfig { unofficial_api: false, epic_api: false }, console: ConsoleConfig { layout: "home_tiles", reduce_motion: false, theme: "winter-ice", desktop_session: "", screens: "extend", main_screen: "", compositor: "auto", drm_devices: "" }, nexus: NexusConfig { sso_application: "" }, loot: LootConfig { masterlists: {}, prelude: "" }, ui: UiConfig { scale: 1.25 }, library: LibraryConfig { show_unreal_engine: false, show_duplicates: false }, epic: EpicConfig { install_root: None }, runes: RunesConfig { glow: Some(true), glow_strength: "blaze", flicker: Some(false), ink: "#2f5d57" }, controllers: ControllersConfig { stick_percent: 40, trigger_percent: 80, left_center: [0, 0] } }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+## stub-claims-save
+thread 'ui::console::runes::tests::must_not_break_rows_tell_the_truth' (173598) panicked at apps/hearth/src/ui/console_runes.rs:1320:29:
+Display / Refresh rate: a stub claims a change (Some(Save))
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
