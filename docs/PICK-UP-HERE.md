@@ -28,6 +28,11 @@ Hearth's own Steam client (`crates/hearth-steamclient`):
    session. Screenshots: `HEARTH_SCREENSHOT_PAGE=console-settings[:<page>][:glowoff]`.
    Controllers page confirmed by the owner 2026-12-13 (sticks, d-pad,
    buttons, trigger pressure); polish passes 1-3 done and judged.
+   Measured 2026-12-13: RAM 166 MB (console home) / 171 MB (Settings);
+   1920x1080 release, glow on: 111-119 fps, slowest steady frame 14 ms
+   (`HEARTH_FPS=1 HEARTH_WINDOW=1920x1080`). Next: Steam Big Picture
+   baseline (RAM, fps), Winter Ice theme, home hint badges. HDR: KDE says
+   HDMI-A-1 is "HDR: incapable" (NVIDIA on FreeBSD), so the HDR row stays TODO.
 
 1. **Hearth login session** (rebuilt 2026-12-13 evening, needs your test).
    Install the new Hearth first (no root):
