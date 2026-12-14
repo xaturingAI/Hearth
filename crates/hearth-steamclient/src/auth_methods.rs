@@ -16,14 +16,22 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
 pub const AUTH_TICKET_RESPONSE: i32 = 163;
+/// `GetTicketForWebApiResponse_t`.
+pub const WEB_TICKET_RESPONSE: i32 = 168;
+/// `GetTicketForWebApiResponse_t::k_nCubTicketMaxLength`.
+pub const WEB_TICKET_MAX: usize = 2560;
 
 /// Handle → ticket CRC (what Hearth's link knows the ticket by).
 static TICKETS: Mutex<BTreeMap<u32, u32>> = Mutex::new(BTreeMap::new());
+/// Web API ticket handles handed out whose ticket is still being made.
+/// A cancel removes the handle; the worker then drops the ticket at Valve.
+static PENDING: Mutex<std::collections::BTreeSet<u32>> = Mutex::new(std::collections::BTreeSet::new());
 static NEXT: AtomicU32 = AtomicU32::new(1);
 
 #[cfg(test)]
 pub(crate) fn reset() {
     TICKETS.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).clear();
     *ENCRYPTED.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
@@ -43,10 +51,14 @@ fn unhex(s: &str) -> Option<Vec<u8>> {
 
 /// Reads the link's answer: (ticket, CRC, Valve listed it).
 pub fn parse_answer(a: &str) -> Option<(Vec<u8>, u32, bool)> {
+    parse_tagged(a, "authticket")
+}
+
+fn parse_tagged(a: &str, tag: &str) -> Option<(Vec<u8>, u32, bool)> {
     let body = a.strip_suffix("\nend\n")?;
     let f: Vec<&str> = body.split('\t').collect();
     match f[..] {
-        ["authticket", hex, crc, listed] => Some((unhex(hex)?, crc.parse().ok()?, match listed {
+        [t, hex, crc, listed] if t == tag => Some((unhex(hex)?, crc.parse().ok()?, match listed {
             "1" => true,
             "0" => false,
             _ => return None,
@@ -91,9 +103,72 @@ pub unsafe fn get_ticket(buf: *mut c_void, cap: i32, len: *mut u32) -> u32 {
     handle
 }
 
+/// `GetTicketForWebApiResponse_t`: u32 handle, u32 result, i32 size,
+/// 2560 ticket bytes (zeros past the ticket); 2572 bytes.
+pub fn web_ticket_response(handle: u32, eresult: u32, ticket: &[u8]) -> Vec<u8> {
+    let t = &ticket[..ticket.len().min(WEB_TICKET_MAX)];
+    let mut b = Vec::with_capacity(12 + WEB_TICKET_MAX);
+    b.extend(handle.to_le_bytes());
+    b.extend(eresult.to_le_bytes());
+    b.extend((t.len() as i32).to_le_bytes());
+    b.extend(t);
+    b.resize(12 + WEB_TICKET_MAX, 0);
+    b
+}
+
+fn cancel_at_valve(crc: u32) {
+    link::spawn(move || {
+        let _ = link::request(&format!("cancelticket\t{crc}\n"), Duration::from_secs(15));
+    });
+}
+
+/// `GetAuthTicketForWebApi(identity)`: as Steam's client, returns a handle
+/// at once and posts `GetTicketForWebApiResponse_t` (168) when the ticket
+/// is ready; the game reads the ticket from that callback. Hearth asks
+/// Valve on the worker thread. 0 without a session.
+///
+/// # Safety
+/// `identity` is null or a NUL-terminated string.
+pub unsafe fn get_web_ticket(identity: *const std::ffi::c_char) -> u32 {
+    crate::record("Answer", Some("ISteamUser::GetAuthTicketForWebApi"));
+    if crate::session::current().is_none() {
+        return 0;
+    }
+    let id = if identity.is_null() {
+        Vec::new()
+    } else {
+        // SAFETY: caller's NUL-terminated string.
+        unsafe { std::ffi::CStr::from_ptr(identity) }.to_bytes().to_vec()
+    };
+    let handle = NEXT.fetch_add(1, Ordering::Relaxed);
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).insert(handle);
+    link::spawn(move || {
+        let hex: String = id.iter().map(|b| format!("{b:02x}")).collect();
+        let got = link::request(&format!("webticket\t{hex}\n"), Duration::from_secs(15)).and_then(|a| parse_tagged(&a, "webticket"));
+        let still_wanted = PENDING.lock().unwrap_or_else(|e| e.into_inner()).remove(&handle);
+        match got {
+            Some((ticket, crc, listed)) if ticket.len() <= WEB_TICKET_MAX && still_wanted => {
+                TICKETS.lock().unwrap_or_else(|e| e.into_inner()).insert(handle, crc);
+                callbacks::post(WEB_TICKET_RESPONSE, web_ticket_response(handle, if listed { 1 } else { 2 }, &ticket));
+            }
+            Some((_, crc, _)) => {
+                // Cancelled meanwhile, or too big for the callback.
+                cancel_at_valve(crc);
+                if still_wanted {
+                    callbacks::post(WEB_TICKET_RESPONSE, web_ticket_response(handle, 2, &[]));
+                }
+            }
+            None if still_wanted => callbacks::post(WEB_TICKET_RESPONSE, web_ticket_response(handle, 2, &[])),
+            None => {}
+        }
+    });
+    handle
+}
+
 /// Drops a ticket: Hearth tells Valve on the worker thread.
 pub fn cancel(handle: u32) {
     crate::record("Answer", Some("ISteamUser::CancelAuthTicket"));
+    PENDING.lock().unwrap_or_else(|e| e.into_inner()).remove(&handle);
     let Some(crc) = TICKETS.lock().unwrap_or_else(|e| e.into_inner()).remove(&handle) else { return };
     link::spawn(move || {
         let _ = link::request(&format!("cancelticket\t{crc}\n"), Duration::from_secs(15));
@@ -189,6 +264,11 @@ unsafe extern "C" fn get_auth_session_ticket_id(_this: *mut c_void, buf: *mut c_
     crate::guard(0, || unsafe { get_ticket(buf, cap, len) })
 }
 
+unsafe extern "C" fn get_auth_ticket_for_web_api(_this: *mut c_void, identity: *const std::ffi::c_char) -> u32 {
+    // SAFETY: the game's argument.
+    crate::guard(0, || unsafe { get_web_ticket(identity) })
+}
+
 extern "C" fn cancel_auth_ticket(_this: *mut c_void, handle: u32) {
     crate::guard((), || cancel(handle))
 }
@@ -208,6 +288,10 @@ pub fn implemented(family: &str, name: &str, sig: &str) -> Option<Slot> {
         ("ISteamUser", "GetAuthSessionTicket", "uint32_t(void *, int32_t, uint32_t *)") => slot!(get_auth_session_ticket as G, G),
         ("ISteamUser", "GetAuthSessionTicket", "uint32_t(void *, int32_t, uint32_t *, const SteamNetworkingIdentity_144 *)") => slot!(get_auth_session_ticket_id as GI, GI),
         ("ISteamUser", "CancelAuthTicket", "void(uint32_t)") => slot!(cancel_auth_ticket as C, C),
+        ("ISteamUser", "GetAuthTicketForWebApi", "uint32_t(const char *)") => {
+            type W = unsafe extern "C" fn(*mut c_void, *const std::ffi::c_char) -> u32;
+            slot!(get_auth_ticket_for_web_api as W, W)
+        }
         ("ISteamUser", "RequestEncryptedAppTicket", "uint64_t(void *, int32_t)") => {
             type R = unsafe extern "C" fn(*mut c_void, *const c_void, i32) -> u64;
             slot!(request_encrypted_app_ticket as R, R)
@@ -300,6 +384,82 @@ mod tests {
             let h = unsafe { get_ticket(buf.as_mut_ptr().cast(), 8, &mut len) };
             assert_ne!(h, 0);
             assert_eq!(first_callback(), Some((AUTH_TICKET_RESPONSE, ticket_response(h, 2))));
+            *crate::session::TEST_SESSION.lock().unwrap() = None;
+        });
+    }
+
+    fn wait_callback() -> (i32, Vec<u8>) {
+        (0..500).find_map(|_| first_callback().or_else(|| { std::thread::sleep(Duration::from_millis(10)); None })).expect("a callback")
+    }
+
+    /// wa-ticket: a web API ticket comes only from Hearth (with a session),
+    /// the handle at once and the ticket in callback 168 with Valve's
+    /// result; the identity reaches Hearth; failures and cancels behave.
+    #[test]
+    fn web_api_ticket_through_callback() {
+        crate::with_log(|_| {
+            reset();
+            let d = tempfile::tempdir().unwrap();
+            let seen = link::test_server(d.path(), |req| match req {
+                "webticket\t6e696b6b69\n" => Some("webticket\tc0ffee\t77\t1\nend\n".into()),
+                "webticket\t\n" => Some("webticket\tfail\nend\n".into()),
+                "webticket\t626967\n" => Some(format!("webticket\t{}\t78\t1\nend\n", "00".repeat(WEB_TICKET_MAX + 1))),
+                _ if req.starts_with("cancelticket\t") => Some("cancelled\t1\nend\n".into()),
+                _ => None,
+            });
+            assert_eq!(unsafe { get_web_ticket(c"nikki".as_ptr()) }, 0, "no session");
+            *crate::session::TEST_SESSION.lock().unwrap() = Some(crate::session::test_sample());
+            let h = unsafe { get_web_ticket(c"nikki".as_ptr()) };
+            assert_ne!(h, 0);
+            let (id, bytes) = wait_callback();
+            assert_eq!(id, WEB_TICKET_RESPONSE);
+            assert_eq!(bytes.len(), 2572);
+            assert_eq!(bytes, web_ticket_response(h, 1, &[0xc0, 0xff, 0xee]));
+            assert_eq!(&bytes[8..15], &[3, 0, 0, 0, 0xc0, 0xff, 0xee]);
+            // Valve gave nothing (null identity = empty): failure, no ticket.
+            let h2 = unsafe { get_web_ticket(std::ptr::null()) };
+            assert_eq!(wait_callback(), (WEB_TICKET_RESPONSE, web_ticket_response(h2, 2, &[])));
+            // Too big for the callback: failure, and dropped at Valve.
+            let h3 = unsafe { get_web_ticket(c"big".as_ptr()) };
+            assert_eq!(wait_callback(), (WEB_TICKET_RESPONSE, web_ticket_response(h3, 2, &[])));
+            cancel(h);
+            let (tx, rx) = std::sync::mpsc::channel();
+            link::spawn(move || tx.send(()).unwrap());
+            rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert_eq!(seen.lock().unwrap().as_slice(), ["webticket\t6e696b6b69\n", "webticket\t\n", "webticket\t626967\n", "cancelticket\t78\n", "cancelticket\t77\n"]);
+            assert_eq!(first_callback(), None);
+            *crate::session::TEST_SESSION.lock().unwrap() = None;
+        });
+    }
+
+    /// wa-cancel: a ticket cancelled before Valve answered gets no callback
+    /// and is dropped at Valve once made.
+    #[test]
+    fn web_api_ticket_cancelled_while_pending() {
+        crate::with_log(|_| {
+            reset();
+            let d = tempfile::tempdir().unwrap();
+            let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+            let go_rx = Mutex::new(go_rx);
+            let seen = link::test_server(d.path(), move |req| match req {
+                "webticket\t78\n" => {
+                    go_rx.lock().unwrap().recv_timeout(Duration::from_secs(5)).unwrap();
+                    Some("webticket\tab\t99\t1\nend\n".into())
+                }
+                _ if req.starts_with("cancelticket\t") => Some("cancelled\t1\nend\n".into()),
+                _ => None,
+            });
+            *crate::session::TEST_SESSION.lock().unwrap() = Some(crate::session::test_sample());
+            let h = unsafe { get_web_ticket(c"x".as_ptr()) };
+            cancel(h);
+            go_tx.send(()).unwrap();
+            for _ in 0..2 {
+                let (tx, rx) = std::sync::mpsc::channel();
+                link::spawn(move || tx.send(()).unwrap());
+                rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            }
+            assert_eq!(first_callback(), None, "no callback for a cancelled ticket");
+            assert_eq!(seen.lock().unwrap().as_slice(), ["webticket\t78\n", "cancelticket\t99\n"]);
             *crate::session::TEST_SESSION.lock().unwrap() = None;
         });
     }

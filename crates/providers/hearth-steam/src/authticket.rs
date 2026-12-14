@@ -15,6 +15,14 @@
 //!   header part) and Valve acknowledges (`CMsgClientAuthListAck`). A
 //!   cancelled ticket is dropped from the next list.
 //!
+//! - Web API tickets (`ISteamUser::GetAuthTicketForWebApi`, checked by a
+//!   game's web service through `ISteamUserAuth/AuthenticateUserTicket`)
+//!   are the same ticket with three differences (SteamKit2's
+//!   `SteamAuthTicket.cs`, `TicketType.WebApiTicket = 5`): the header's
+//!   second word is 5 instead of 2 (`AuthSession`), the registered
+//!   `CMsgAuthTicket` carries `server_secret = "str:<identity>\0"`, and the
+//!   ticket is padded with random bytes to 2560 bytes.
+//!
 //! Nothing here is invented: the token and the ownership ticket are Valve's,
 //! and Valve checks the ticket when the game's server asks.
 
@@ -51,13 +59,52 @@ impl Built {
     }
 }
 
-/// Builds a ticket from Valve's token and ownership ticket.
+/// Ticket type in the session header: an auth session ticket.
+pub const TYPE_SESSION: u32 = 2;
+/// Ticket type in the session header: a web API ticket.
+pub const TYPE_WEB_API: u32 = 5;
+/// Size every web API ticket is padded to (`GetTicketForWebApiResponse_t`
+/// holds at most this many bytes).
+pub const WEB_API_SIZE: usize = 2560;
+
+/// What a web API ticket's `CMsgAuthTicket.server_secret` holds: the
+/// identity the game's web service will check, as `str:<identity>` + NUL.
+/// None for an empty identity (as Steam's client: no secret then).
+pub fn server_secret(identity: &str) -> Option<Vec<u8>> {
+    (!identity.is_empty()).then(|| format!("str:{identity}\0").into_bytes())
+}
+
+/// Pads a web API ticket to [`WEB_API_SIZE`] with `fill` bytes (random in
+/// use). A ticket already that long or longer is left alone.
+pub fn pad_web_api(ticket: &mut Vec<u8>, fill: impl FnOnce(&mut [u8])) {
+    let start = ticket.len();
+    if start < WEB_API_SIZE {
+        ticket.resize(WEB_API_SIZE, 0);
+        fill(&mut ticket[start..]);
+    }
+}
+
+fn random_fill(b: &mut [u8]) {
+    use std::io::Read;
+    if std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(b)).is_err() {
+        // Padding only: Valve reads the ticket by its length fields.
+        tracing::warn!("no /dev/urandom: web API ticket padded with zeros");
+    }
+}
+
+/// Builds an auth session ticket from Valve's token and ownership ticket.
 pub fn build(gc_token: &[u8], public_ipv4: u32, ms_since_connect: u32, count: u32, ownership: &[u8]) -> Built {
+    build_typed(gc_token, TYPE_SESSION, public_ipv4, ms_since_connect, count, ownership)
+}
+
+/// Builds a ticket of `ticket_type` ([`TYPE_SESSION`] or [`TYPE_WEB_API`]),
+/// unpadded.
+pub fn build_typed(gc_token: &[u8], ticket_type: u32, public_ipv4: u32, ms_since_connect: u32, count: u32, ownership: &[u8]) -> Built {
     let mut t = Vec::with_capacity(4 + gc_token.len() + 28 + 4 + ownership.len());
     t.extend((gc_token.len() as u32).to_le_bytes());
     t.extend(gc_token);
     t.extend(24u32.to_le_bytes());
-    for v in [1u32, 2, public_ipv4, 0, ms_since_connect, count] {
+    for v in [1u32, ticket_type, public_ipv4, 0, ms_since_connect, count] {
         t.extend(v.to_le_bytes());
     }
     let auth_len = t.len();
@@ -99,6 +146,16 @@ impl AuthTickets {
     /// for a token when none is left. Returns the ticket and Valve's ack
     /// (whether Valve listed its CRC).
     pub async fn create(&mut self, appid: u32, ownership: &[u8]) -> Result<(Built, bool)> {
+        self.create_for(appid, ownership, None).await
+    }
+
+    /// A new web API ticket for `appid` and the web service `identity`
+    /// (may be empty), registered with Valve and padded to [`WEB_API_SIZE`].
+    pub async fn create_web(&mut self, appid: u32, ownership: &[u8], identity: &str) -> Result<(Built, bool)> {
+        self.create_for(appid, ownership, Some(identity)).await
+    }
+
+    async fn create_for(&mut self, appid: u32, ownership: &[u8], web: Option<&str>) -> Result<(Built, bool)> {
         if self.tokens.is_empty() {
             let next = self.conn.one::<CMsgClientGameConnectTokens>();
             if let Ok(Ok(m)) = tokio::time::timeout(std::time::Duration::from_secs(10), next).await {
@@ -111,7 +168,8 @@ impl AuthTickets {
             _ => 0,
         };
         self.count += 1;
-        let built = build(&token, ip, self.connected.elapsed().as_millis() as u32, self.count, ownership);
+        let kind = if web.is_some() { TYPE_WEB_API } else { TYPE_SESSION };
+        let mut built = build_typed(&token, kind, ip, self.connected.elapsed().as_millis() as u32, self.count, ownership);
         let mut t = CMsgAuthTicket::new();
         t.set_estate(0);
         t.set_steamid(0);
@@ -119,6 +177,12 @@ impl AuthTickets {
         t.set_h_steam_pipe(1);
         t.set_ticket_crc(built.crc());
         t.set_ticket(built.auth_part.clone());
+        if let Some(secret) = web.and_then(server_secret) {
+            t.set_server_secret(secret);
+        }
+        if web.is_some() {
+            pad_web_api(&mut built.ticket, random_fill);
+        }
         self.active.push(t);
         let ack = self.send_list(appid).await?;
         let listed = ack.ticket_crc.contains(&built.crc());
@@ -233,6 +297,30 @@ mod tests {
         assert_eq!(b.auth_part, b.ticket[..52].to_vec());
         assert_eq!(b.crc(), crc32(&b.ticket[..52]));
         assert_ne!(build(&token, 0x0102_0304, 777, 4, &own).crc(), b.crc(), "each ticket differs");
+    }
+
+    /// at-web: a web API ticket differs from a session ticket only in its
+    /// type word (5), the identity secret Valve is told, and the padding.
+    #[test]
+    fn web_api_ticket() {
+        let token = [0xA1u8; 20];
+        let own = [0x0Bu8; 50];
+        let s = build(&token, 9, 777, 3, &own);
+        let mut w = build_typed(&token, TYPE_WEB_API, 9, 777, 3, &own);
+        assert_eq!(&w.ticket[32..36], &5u32.to_le_bytes());
+        assert_eq!(&s.ticket[32..36], &2u32.to_le_bytes());
+        assert_eq!((&w.ticket[..32], &w.ticket[36..]), (&s.ticket[..32], &s.ticket[36..]), "only the type word differs");
+        assert_ne!(w.crc(), s.crc());
+        let raw = w.ticket.len();
+        pad_web_api(&mut w.ticket, |b| b.fill(0xEE));
+        assert_eq!(w.ticket.len(), WEB_API_SIZE);
+        assert!(w.ticket[raw..].iter().all(|&b| b == 0xEE));
+        assert_eq!(w.auth_part, w.ticket[..52].to_vec(), "padding is not part of what Valve is told");
+        let mut long = vec![1u8; WEB_API_SIZE + 3];
+        pad_web_api(&mut long, |_| panic!("no fill"));
+        assert_eq!(long.len(), WEB_API_SIZE + 3);
+        assert_eq!(server_secret("nikki-web").as_deref(), Some(&b"str:nikki-web\0"[..]));
+        assert_eq!(server_secret(""), None);
     }
 
     /// at-list: the list names every live ticket and its apps, with

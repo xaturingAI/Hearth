@@ -36,8 +36,8 @@ pub trait Valve: Send + Sync + 'static {
     fn stats(&self, g: &Game) -> impl std::future::Future<Output = Option<hearth_steam::stats::UserStats>> + Send;
     fn store(&self, g: &Game, crc: u32, changes: &[(u32, u32)]) -> impl std::future::Future<Output = Option<hearth_steam::stats::Stored>> + Send;
     /// A new auth session ticket registered with Valve: (ticket, CRC, Valve
-    /// listed it).
-    fn auth_ticket(&self, g: &Game, ownership: &[u8]) -> impl std::future::Future<Output = Option<(Vec<u8>, u32, bool)>> + Send;
+    /// listed it). With `web`, a web API ticket for that identity.
+    fn auth_ticket(&self, g: &Game, ownership: &[u8], web: Option<&str>) -> impl std::future::Future<Output = Option<(Vec<u8>, u32, bool)>> + Send;
     fn cancel_ticket(&self, g: &Game, crc: u32) -> impl std::future::Future<Output = bool> + Send;
     /// Valve's encrypted app ticket for this game: (result, ticket).
     fn encrypted_ticket(&self, g: &Game, userdata: &[u8]) -> impl std::future::Future<Output = Option<(i32, Vec<u8>)>> + Send;
@@ -83,11 +83,15 @@ impl Drop for Live {
 }
 
 impl Valve for Live {
-    async fn auth_ticket(&self, g: &Game, ownership: &[u8]) -> Option<(Vec<u8>, u32, bool)> {
+    async fn auth_ticket(&self, g: &Game, ownership: &[u8], web: Option<&str>) -> Option<(Vec<u8>, u32, bool)> {
         let mut a = self.auth.lock().await;
-        match a.create(g.appid, ownership).await {
+        let made = match web {
+            Some(identity) => a.create_web(g.appid, ownership, identity).await,
+            None => a.create(g.appid, ownership).await,
+        };
+        match made {
             Ok((b, listed)) => {
-                tracing::info!(appid = g.appid, listed, tokens_left = a.tokens_left(), "auth session ticket registered with Steam");
+                tracing::info!(appid = g.appid, listed, web = web.is_some(), tokens_left = a.tokens_left(), "auth ticket registered with Steam");
                 Some((b.ticket.clone(), b.crc(), listed))
             }
             Err(e) => {
@@ -161,9 +165,19 @@ pub async fn answer(valve: &impl Valve, g: &Game, line: &str) -> String {
     if req == "authticket" {
         // No ownership ticket from Valve this launch: no auth ticket.
         let Some(own) = g.app_ticket.as_deref() else { return "authticket\tfail\nend\n".into() };
-        return match valve.auth_ticket(g, own).await {
+        return match valve.auth_ticket(g, own, None).await {
             Some((t, crc, listed)) => format!("authticket\t{}\t{crc}\t{}\nend\n", hex(&t), u8::from(listed)),
             None => "authticket\tfail\nend\n".into(),
+        };
+    }
+    if let Some(hexid) = req.strip_prefix("webticket\t") {
+        // The identity the game's web service checks, hex so any text fits
+        // one line.
+        let Some(identity) = unhex(hexid).filter(|i| i.len() <= 1024).and_then(|i| String::from_utf8(i).ok()) else { return "error\tbad identity\nend\n".into() };
+        let Some(own) = g.app_ticket.as_deref() else { return "webticket\tfail\nend\n".into() };
+        return match valve.auth_ticket(g, own, Some(&identity)).await {
+            Some((t, crc, listed)) => format!("webticket\t{}\t{crc}\t{}\nend\n", hex(&t), u8::from(listed)),
+            None => "webticket\tfail\nend\n".into(),
         };
     }
     if let Some(hexdata) = req.strip_prefix("encticket\t") {
@@ -275,8 +289,12 @@ mod tests {
             self.seen.lock().unwrap().push((g.appid, g.steam_id, crc, changes.to_vec()));
             self.stored.clone()
         }
-        async fn auth_ticket(&self, _g: &Game, own: &[u8]) -> Option<(Vec<u8>, u32, bool)> {
-            self.online.then(|| (own.iter().rev().copied().collect(), 0xC0FFEE, true))
+        async fn auth_ticket(&self, _g: &Game, own: &[u8], web: Option<&str>) -> Option<(Vec<u8>, u32, bool)> {
+            let t: Vec<u8> = own.iter().rev().copied().collect();
+            self.online.then(|| match web {
+                Some(id) => ([b"web:".as_slice(), id.as_bytes(), &t].concat(), 0xBEEF, false),
+                None => (t, 0xC0FFEE, true),
+            })
         }
         async fn cancel_ticket(&self, _g: &Game, crc: u32) -> bool {
             crc == 0xC0FFEE
@@ -346,6 +364,13 @@ mod tests {
             assert_eq!(answer(&f, &g, "bogus\n").await, "error\tunknown request\nend\n");
             assert_eq!(answer(&f, &g, "authticket\n").await, format!("authticket\tab0201\t{}\t1\nend\n", 0xC0FFEE));
             assert_eq!(answer(&f, &g, &format!("cancelticket\t{}\n", 0xC0FFEE)).await, "cancelled\t1\nend\n");
+            // Web API tickets: identity passed through (hex), Valve's listing kept.
+            assert_eq!(answer(&f, &g, "webticket\t6964\n").await, format!("webticket\t{}\t{}\t0\nend\n", hex(b"web:id\xab\x02\x01"), 0xBEEF));
+            assert_eq!(answer(&f, &g, "webticket\t\n").await, format!("webticket\t{}\t{}\t0\nend\n", hex(b"web:\xab\x02\x01"), 0xBEEF), "empty identity is allowed");
+            assert_eq!(answer(&f, &g, "webticket\t69g4\n").await, "error\tbad identity\nend\n");
+            assert_eq!(answer(&f, &g, "webticket\tff\n").await, "error\tbad identity\nend\n", "not UTF-8");
+            assert_eq!(answer(&f, &g, &format!("webticket\t{}\n", "61".repeat(1025))).await, "error\tbad identity\nend\n");
+            assert_eq!(answer(&f, &Game { app_ticket: None, ..g.clone() }, "webticket\t6964\n").await, "webticket\tfail\nend\n");
             assert_eq!(answer(&f, &g, "cancelticket\t5\n").await, "cancelled\t0\nend\n");
             assert_eq!(answer(&f, &g, "cancelticket\tx\n").await, "error\tunknown request\nend\n");
             assert_eq!(answer(&f, &g, "encticket\t0102\n").await, "encticket\t1\t656e633a0102\nend\n");
