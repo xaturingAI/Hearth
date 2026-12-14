@@ -19,7 +19,7 @@ Hearth's own Steam client (`crates/hearth-steamclient`):
 
 ## Open right now (in this order)
 
-0. **Settings screen "Hearth Runes"** (built 2026-12-13, branch
+0. **Settings screen "Hearth Runes"** (rundown: `docs/console-what-next.md`) (built 2026-12-13, branch
    `100x/hearth-runes`, needs your test). Console mode: View/Select button,
    F10, or quick menu → Settings. Stick spins the circle, A opens a page,
    LB/RB turn pages, Y toggles glow, B goes back. Rows show and save your
