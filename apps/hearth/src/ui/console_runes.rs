@@ -1245,7 +1245,8 @@ mod tests {
         c.runners.default = Some(PathBuf::from("/opt/runners/wine-ge"));
         c.console.theme = "winter-ice".into();
         c.console.compositor = "cage".into();
-        c.runes.glow = Some(false);
+        // Glow on but flicker off: a row reading the other key cannot hide.
+        c.runes.glow = Some(true);
         c.runes.glow_strength = "blaze".into();
         c.runes.flicker = Some(false);
         c.runes.ink = INKS[2].into();
@@ -1258,7 +1259,7 @@ mod tests {
             (DefaultRunner, Shown::Value("wine-ge".into())),
             (Backdrop, Shown::Value("winter-ice".into())),
             (Compositor, Shown::Value("Cage".into())),
-            (Glow, Shown::Toggle(false)),
+            (Glow, Shown::Toggle(true)),
             (GlowStrength, Shown::Slider { at: 3, of: 4, label: "Blaze".into() }),
             (Flicker, Shown::Toggle(false)),
             (Ink, Shown::Swatches { colors: INKS.iter().map(|s| s.to_string()).collect(), at: Some(2) }),
@@ -1296,14 +1297,16 @@ mod tests {
                 for def in rune.rows {
                     let b = def.bind;
                     // Every action the row offers.
-                    let mut actions: Vec<Box<dyn Fn(&mut Config) -> Option<Effect>>> = Vec::new();
+                    type Act = Box<dyn Fn(&mut Config) -> Option<Effect>>;
+                    let mut actions: Vec<(Option<String>, Act)> = Vec::new();
                     for (_, v) in options(&start, &env, b) {
-                        actions.push(Box::new(move |c: &mut Config| Some(set(c, &env_static(), b, &v))));
+                        let chosen = v.clone();
+                        actions.push((Some(chosen), Box::new(move |c: &mut Config| Some(set(c, &env_static(), b, &v)))));
                     }
                     for dir_ in [-1, 0, 1] {
-                        actions.push(Box::new(move |c: &mut Config| adjust(c, &env_static(), b, dir_)));
+                        actions.push((None, Box::new(move |c: &mut Config| adjust(c, &env_static(), b, dir_))));
                     }
-                    for act in &actions {
+                    for (chosen, act) in &actions {
                         let mut cfg = start.clone();
                         let effect = act(&mut cfg);
                         // 2. Nothing but the row's own setting changed.
@@ -1312,6 +1315,9 @@ mod tests {
                         owned(&mut z, b, &Config::default());
                         assert_eq!(a, z, "{} / {}: changed another setting", rune.name, def.label);
                         // 3. Stubs and refused changes leave the config alone.
+                        if matches!(b, Todo(_)) {
+                            assert!(matches!(effect, None | Some(Effect::None)), "{} / {}: a stub claims a change ({effect:?})", rune.name, def.label);
+                        }
                         if matches!(b, Todo(_)) || matches!(effect, None | Some(Effect::None)) {
                             assert_eq!(cfg, start, "{} / {}: a no-op changed the config", rune.name, def.label);
                         }
@@ -1322,11 +1328,8 @@ mod tests {
                         assert_eq!(back, cfg, "{} / {}: config does not round-trip", rune.name, def.label);
                         assert_eq!(shown(&back, &env, b), shown(&cfg, &env, b), "{} / {}: shown value differs after reload", rune.name, def.label);
                         // 5. A picker choice is the value held, and shown.
-                        if let Some(Effect::Save | Effect::Theme) = effect
-                            && !options(&cfg, &env, b).is_empty()
-                        {
-                            let now = current(&back, b);
-                            assert!(options(&back, &env, b).iter().any(|o| o.1 == now), "{} / {}: holds {now:?}, not one of its choices", rune.name, def.label);
+                        if let (Some(Effect::Save | Effect::Theme), Some(v)) = (&effect, chosen) {
+                            assert_eq!(&current(&back, b), v, "{} / {}: chose {v:?} but config.toml holds another", rune.name, def.label);
                         }
                         checked += 1;
                     }
