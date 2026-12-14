@@ -685,6 +685,9 @@ pub struct Runes {
     pub note_at: Option<Instant>,
     /// When focus last moved on the circle (the stone pops).
     pub moved: Option<Instant>,
+    /// The config as it was before the input being handled: a change that
+    /// cannot be saved goes back to it, so no row shows an unsaved value.
+    pub before: Option<Config>,
     /// Direction of the last page turn (-1 back, 1 forward): the page
     /// slides in from that side.
     pub turn_dir: i8,
@@ -708,6 +711,7 @@ impl Runes {
             changed: None,
             note_at: None,
             moved: None,
+            before: None,
             turn_dir: 1,
             sprites: RefCell::new(Sprites::default()),
         }
@@ -743,6 +747,14 @@ pub fn transition_len(t: Trans, reduce: bool) -> Duration {
 /// would greet you with "not yet").
 pub fn first_working_row(page: usize) -> usize {
     RUNES.get(page).and_then(|r| r.rows.iter().position(|d| !matches!(d.bind, Bind::Todo(_)))).unwrap_or(0)
+}
+
+/// The furthest a resting stick may sit from the middle to be taken as its
+/// centre (25 % of full tilt); further means the stick is being held.
+pub const CENTRE_LIMIT: i16 = 8192;
+
+pub fn centre_ok((x, y): (i16, i16)) -> bool {
+    x.unsigned_abs() <= CENTRE_LIMIT as u16 && y.unsigned_abs() <= CENTRE_LIMIT as u16
 }
 
 /// Moves `i` by `d` around a ring of `n`.
@@ -850,9 +862,12 @@ fn with<R>(app: &mut App, f: impl FnOnce(&mut Runes) -> R) -> Option<R> {
 /// Runs an effect of a row change: save, reload the theme, or hand a
 /// screens choice to the login session's trial.
 fn apply(app: &mut App, e: Effect) -> Task<Message> {
-    let saved = |app: &mut App| match app.ctx.save_config() {
-        Ok(()) => None,
-        Err(e) => Some(format!("Not saved: {e}")),
+    let saved = |app: &mut App| {
+        let before = app.console.as_ref().and_then(|c| c.runes.as_ref()).and_then(|r| r.before.clone());
+        let path = app.ctx.paths.config_file();
+        let note = save_or_restore(&mut app.ctx.config, before, &path);
+        super::apply_calibration(&app.ctx.config);
+        note
     };
     match e {
         Effect::None => Task::none(),
@@ -928,6 +943,26 @@ fn mark_changed(app: &mut App, failed: Option<String>) {
     });
 }
 
+/// Saves `cfg` to `path`; when that fails, puts back the config from before
+/// the change (so what rows show is what config.toml holds) and says why.
+pub fn save_or_restore(cfg: &mut Config, before: Option<Config>, path: &std::path::Path) -> Option<String> {
+    match cfg.save(path) {
+        Ok(()) => None,
+        Err(e) => {
+            if let Some(b) = before {
+                *cfg = b;
+            }
+            Some(format!("Not saved, nothing changed: {e}"))
+        }
+    }
+}
+
+/// Remembers the config before an input is handled (see `Runes::before`).
+fn snapshot(app: &mut App) {
+    let cfg = app.ctx.config.clone();
+    with(app, |r| r.before = Some(cfg));
+}
+
 fn toggle_glow_now(app: &mut App) -> Task<Message> {
     let env = env_light(app);
     let e = toggle_glow(&mut app.ctx.config, &env);
@@ -998,6 +1033,7 @@ fn pick(app: &mut App, row: usize, at: usize) -> Task<Message> {
 
 /// Controller / keyboard input while Settings is open.
 pub fn act(app: &mut App, a: Action) -> Task<Message> {
+    snapshot(app);
     let Some(r) = app.console.as_ref().and_then(|c| c.runes.as_ref()) else { return Task::none() };
     if r.confirm.is_some() {
         return match a {
@@ -1048,14 +1084,17 @@ pub fn act(app: &mut App, a: Action) -> Task<Message> {
             Action::Back => end_test(app),
             Action::Confirm => {
                 // The left stick's rest position becomes its centre.
-                let left = app.console.as_ref().and_then(|c| c.axes.first()).map(|a| a.1);
-                let note = match left {
-                    Some((x, y)) => {
+                // The pad that pressed A (else the first one seen).
+                let left = app.console.as_ref().and_then(|c| c.last_pad.and_then(|p| c.axes.iter().find(|a| a.0 == p)).or(c.axes.first())).map(|a| a.1);
+                let note = match left.map(|xy| (xy, centre_ok(xy))) {
+                    Some(((x, y), true)) => {
                         app.ctx.config.controllers.left_center = [x, y];
                         format!("Centre set to {x}, {y}")
                     }
+                    Some(((x, y), false)) => format!("Let go of the stick first: it is {} % off centre", (x.unsigned_abs().max(y.unsigned_abs()) as u32 * 100 / 32767)),
                     None => "Move a stick once so Hearth can see it, then press again".into(),
                 };
+                let left = left.filter(|xy| centre_ok(*xy));
                 let t = if left.is_some() { apply(app, Effect::Controllers) } else { Task::none() };
                 with(app, |r| r.note = Some(note));
                 return t;
@@ -1134,6 +1173,7 @@ pub fn act(app: &mut App, a: Action) -> Task<Message> {
 
 /// Mouse clicks on the canvas.
 pub fn update(app: &mut App, m: Msg) -> Task<Message> {
+    snapshot(app);
     let Msg::Click(hit) = m;
     let Some(r) = app.console.as_ref().and_then(|c| c.runes.as_ref()) else { return Task::none() };
     let (focus, picker, confirm) = (r.focus, r.picker, r.confirm.is_some());
@@ -1351,6 +1391,27 @@ mod tests {
 
     fn env_static() -> Env {
         env()
+    }
+
+    #[test]
+    fn failed_save_puts_the_config_back() {
+        let before = Config::default();
+        let mut cfg = before.clone();
+        toggle_glow(&mut cfg, &env());
+        assert_ne!(cfg, before);
+        let bad = std::path::Path::new("/nonexistent-hearth-dir/sub/config.toml");
+        let note = save_or_restore(&mut cfg, Some(before.clone()), bad);
+        assert!(note.is_some_and(|n| n.starts_with("Not saved")));
+        assert_eq!(cfg, before, "the unsaved change is gone, so rows show what is on disk");
+        assert_eq!(shown(&cfg, &env(), Glow), Shown::Toggle(true));
+    }
+
+    #[test]
+    fn centre_only_from_a_resting_stick() {
+        assert!(centre_ok((9, -2000)));
+        assert!(centre_ok((8192, -8192)));
+        assert!(!centre_ok((9000, 0)));
+        assert!(!centre_ok((0, -32768)), "no overflow at the end of the range");
     }
 
     #[test]

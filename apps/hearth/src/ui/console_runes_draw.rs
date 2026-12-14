@@ -896,7 +896,7 @@ impl Scene<'_> {
             let dot = Point::new(c.x + xy.0 as f32 / full * rad, c.y + xy.1 as f32 / full * rad);
             self.mesh_fill(f, &Path::circle(dot, 9.0), a(p.ink, k));
             self.text(f, label, Point::new(c.x, top + 2.0 * rad + 12.0), 15.0, INTER_MED, a(p.ink_soft, k), TextAlign::Center, Vertical::Top);
-            self.text(f, format!("{}  {}", signed(xy.0), signed(xy.1)), Point::new(c.x, top + 2.0 * rad + 34.0), 15.0, INTER_MED, a(p.ink_soft, k), TextAlign::Center, Vertical::Top);
+            self.text(f, format!("{}  {}", pct(xy.0), pct(xy.1)), Point::new(c.x, top + 2.0 * rad + 34.0), 15.0, INTER_MED, a(p.ink_soft, k), TextAlign::Center, Vertical::Top);
         };
         let lc = (cal.left_center[0], cal.left_center[1]);
         stick(f, x0 + rad + 4.0, "Left stick", left, lc, Some(cal.stick_percent as f32 / 100.0));
@@ -1131,9 +1131,10 @@ enum Btn {
     Rb,
 }
 
-/// A number with a real minus sign (or a plus).
-fn signed(v: i16) -> String {
-    if v < 0 { format!("\u{2212}{}", (v as i32).abs()) } else { format!("+{v}") }
+/// An axis value as a percent of full tilt, with a real minus sign.
+fn pct(v: i16) -> String {
+    let p = (v as i32 * 100) / 32767;
+    if p < 0 { format!("\u{2212}{} %", -p) } else { format!("+{p} %") }
 }
 
 fn clip(s: &str, n: usize) -> String {

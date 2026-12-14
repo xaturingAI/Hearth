@@ -224,7 +224,14 @@ impl Config {
     pub fn save(&self, path: &Path) -> Result<(), ConfigError> {
         let text = toml::to_string_pretty(self)?;
         let tmp = path.with_extension("toml.tmp");
-        let write = |p: &Path, data: &str| std::fs::write(p, data);
+        // Written and flushed to disk before it replaces the old file, so a
+        // crash or power cut never leaves an empty config.
+        let write = |p: &Path, data: &str| -> std::io::Result<()> {
+            use std::io::Write;
+            let mut f = std::fs::File::create(p)?;
+            f.write_all(data.as_bytes())?;
+            f.sync_all()
+        };
         write(&tmp, &text).map_err(|source| ConfigError::Write { path: tmp.clone(), source })?;
         std::fs::rename(&tmp, path).map_err(|source| ConfigError::Write { path: path.into(), source })
     }

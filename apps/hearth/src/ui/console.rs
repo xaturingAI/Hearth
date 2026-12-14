@@ -188,6 +188,8 @@ pub struct Console {
     pub axes: Vec<PadAxes>,
     /// The last button pressed, by name (controller test).
     pub last_button: Option<String>,
+    /// The pad that pressed last (the controller test calibrates it).
+    pub last_pad: Option<u32>,
     /// `HEARTH_FPS=1`: frames this second, when the second began, the
     /// slowest frame gap in it.
     fps: Option<(u32, Instant, Duration, Option<Instant>)>,
@@ -247,7 +249,8 @@ pub fn apply_calibration(cfg: &hearth_core::Config) {
     hearth_input::set_calibration(hearth_input::Calibration {
         stick: c.stick_percent.clamp(10, 95) as f32 / 100.0,
         trigger: c.trigger_percent.clamp(5, 95) as f32 / 100.0,
-        left_center: (c.left_center[0], c.left_center[1]),
+        // A hand-edited centre past the limit would make a direction unreachable.
+        left_center: (c.left_center[0].clamp(-runes::CENTRE_LIMIT, runes::CENTRE_LIMIT), c.left_center[1].clamp(-runes::CENTRE_LIMIT, runes::CENTRE_LIMIT)),
     });
 }
 
@@ -329,6 +332,7 @@ impl Console {
             toast: None,
             axes: Vec::new(),
             last_button: None,
+            last_pad: None,
             fps: std::env::var_os("HEARTH_FPS").map(|_| (0, Instant::now(), Duration::ZERO, None)),
         };
         apply_calibration(&app.ctx.config);
@@ -635,6 +639,7 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
             }
             PadEvent::Press { pad, button, stick, .. } => {
                 c.last_input = c.pads.iter().find(|p| p.0 == pad).map(|p| p.2).or(Some(PadKind::Generic));
+                c.last_pad = Some(pad);
                 c.last_button = Some(if stick { stick_name(button) } else { button_name(button, c.last_input) });
                 if let Some(a) = action_for_button(button) {
                     return update(app, Msg::Action(a));
