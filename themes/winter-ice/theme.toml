@@ -45,3 +45,5 @@ ink_soft = "#3a4b57"
 ink_accent = "#2c6c78"
 rule = "#b2c3ca"
 control = "#3a8794"
+# Ink swatches on the Rice page: glacier teal, night, fjord blue, aurora violet.
+inks = ["#2c6c78", "#16222b", "#355c8a", "#5d4a8c"]

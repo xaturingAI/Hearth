@@ -71,3 +71,4 @@ ink_soft = "#4a3826"
 ink_accent = "#8a4316"     # chapter numbers, the page glyph
 rule = "#c9b48f"           # dashed lines between rows
 control = "#b5611f"        # toggles, sliders, focused row
+inks = ["#8a4316", "#2b1f15", "#2f5d57", "#5b2a4a"]  # Rice page ink swatches

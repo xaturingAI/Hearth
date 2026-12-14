@@ -295,6 +295,8 @@ pub struct Env {
     pub theme_glow: bool,
     pub theme_strength: Option<GlowStrength>,
     pub theme_ink: String,
+    /// The theme's ink swatches (hex); empty: the spec's warm four.
+    pub theme_inks: Vec<String>,
     pub desktop: Option<String>,
 }
 
@@ -348,7 +350,16 @@ pub fn flicker_on(cfg: &Config) -> bool {
 
 /// The page ink in use (your choice, else the theme's).
 pub fn ink(cfg: &Config, env: &Env) -> String {
-    if Rgba::parse(&cfg.runes.ink).is_ok() { cfg.runes.ink.clone() } else { env.theme_ink.clone() }
+    // A saved ink counts only while the theme offers it (an ink picked in
+    // another theme falls back to this theme's own), so the row marks the
+    // ink the page really uses.
+    let offered = inks(env);
+    if Rgba::parse(&cfg.runes.ink).is_ok() && offered.iter().any(|i| i.eq_ignore_ascii_case(&cfg.runes.ink)) { cfg.runes.ink.clone() } else { env.theme_ink.clone() }
+}
+
+/// The ink swatches of the theme in use.
+pub fn inks(env: &Env) -> Vec<String> {
+    if env.theme_inks.is_empty() { INKS.iter().map(|s| s.to_string()).collect() } else { env.theme_inks.clone() }
 }
 
 fn screens_label(s: &str) -> &'static str {
@@ -407,7 +418,9 @@ pub fn shown(cfg: &Config, env: &Env, b: Bind) -> Shown {
         Flicker => Shown::Toggle(flicker_on(cfg)),
         Ink => {
             let now = ink(cfg, env);
-            Shown::Swatches { colors: INKS.iter().map(|s| s.to_string()).collect(), at: INKS.iter().position(|s| s.eq_ignore_ascii_case(&now)) }
+            let offered = inks(env);
+            let at = offered.iter().position(|s| s.eq_ignore_ascii_case(&now));
+            Shown::Swatches { colors: offered, at }
         }
         Backdrop => Shown::Value(cfg.console.theme.clone()),
         Compositor => Shown::Value(compositor_label(&cfg.console.compositor).to_owned()),
@@ -570,13 +583,14 @@ pub fn adjust(cfg: &mut Config, env: &Env, b: Bind, dir: i32) -> Option<Effect> 
         }
         Ink => {
             let now = ink(cfg, env);
-            let at = INKS.iter().position(|s| s.eq_ignore_ascii_case(&now)).map_or(-1, |i| i as i32);
-            let n = INKS.len() as i32;
+            let offered = inks(env);
+            let at = offered.iter().position(|s| s.eq_ignore_ascii_case(&now)).map_or(-1, |i| i as i32);
+            let n = offered.len() as i32;
             let next = match dir {
                 0 => (at + 1).rem_euclid(n),
                 d => (at + d).rem_euclid(n),
             };
-            cfg.runes.ink = INKS[next as usize].into();
+            cfg.runes.ink = offered[next as usize].clone();
         }
         _ => return None,
     }
@@ -788,7 +802,8 @@ pub fn env(app: &App) -> Env {
         login_entry: std::path::Path::new("/usr/local/share/wayland-sessions/hearth.desktop").is_file(),
         theme_glow: t.glow,
         theme_strength: Some(t.glow_strength),
-        theme_ink: format!("#{:02x}{:02x}{:02x}", (t.page.ink_accent.r * 255.0).round() as u8, (t.page.ink_accent.g * 255.0).round() as u8, (t.page.ink_accent.b * 255.0).round() as u8),
+        theme_ink: t.page.ink_accent.hex(),
+        theme_inks: t.page.inks.iter().map(|c| c.hex()).collect(),
         desktop,
     }
 }
@@ -1462,6 +1477,25 @@ mod tests {
         assert!(centre_from(&mut held, Some((20_000, 0)), None).unwrap_err().contains("61 %"));
         assert_eq!(held, before);
         assert!(centre_from(&mut held, None, None).is_err());
+    }
+
+    #[test]
+    fn inks_follow_the_theme() {
+        let cold = Env { theme_ink: "#2c6c78".into(), theme_inks: vec!["#2c6c78".into(), "#16222b".into(), "#355c8a".into(), "#5d4a8c".into()], ..env() };
+        let mut cfg = Config::default();
+        // Theme default: its own ink, marked.
+        assert!(matches!(shown(&cfg, &cold, Ink), Shown::Swatches { at: Some(0), ref colors } if colors[2] == "#355c8a"));
+        // A warm ink picked in the default theme is not on offer here: the page
+        // uses the cold theme's ink and the row marks that one.
+        cfg.runes.ink = INKS[0].into();
+        assert_eq!(ink(&cfg, &cold), "#2c6c78");
+        assert!(matches!(shown(&cfg, &cold, Ink), Shown::Swatches { at: Some(0), .. }));
+        // Stepping picks among the theme's own inks.
+        adjust(&mut cfg, &cold, Ink, 1);
+        assert_eq!(cfg.runes.ink, "#16222b");
+        assert!(matches!(shown(&cfg, &cold, Ink), Shown::Swatches { at: Some(1), .. }));
+        // Back in the warm theme, its own swatches again.
+        assert!(matches!(shown(&cfg, &env(), Ink), Shown::Swatches { at: Some(0), ref colors } if colors[0] == INKS[0]));
     }
 
     #[test]

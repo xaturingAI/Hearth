@@ -23,6 +23,12 @@ pub struct Rgba {
 }
 
 impl Rgba {
+    /// "#rrggbb" (alpha left out), lower case.
+    pub fn hex(self) -> String {
+        let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        format!("#{:02x}{:02x}{:02x}", b(self.r), b(self.g), b(self.b))
+    }
+
     /// "#rrggbb" or "#rrggbbaa".
     pub fn parse(s: &str) -> Result<Rgba, String> {
         let hex = s.strip_prefix('#').ok_or_else(|| format!("colour {s:?} must start with #"))?;
@@ -216,6 +222,9 @@ pub struct RunesPage {
     pub ink_accent: Rgba,
     pub rule: Rgba,
     pub control: Rgba,
+    /// The ink colours offered on the Rice page (the first is usually
+    /// `ink_accent`, the theme's own).
+    pub inks: Vec<Rgba>,
 }
 
 /// A theme and the folder its files are in (None = built in).
@@ -333,6 +342,9 @@ pub fn validate(t: &Theme, dir: Option<&Path>) -> Vec<String> {
     range("console.corner_radius", c.corner_radius, 0.0, 100.0);
     range("console.backdrop_dim", c.backdrop_dim, 0.0, 1.0);
     range("typography.scale", t.typography.scale, 0.75, 1.5);
+    if t.runes.page.inks.is_empty() || t.runes.page.inks.len() > 6 {
+        out.push(format!("runes.page.inks has {} colours; give 1 to 6", t.runes.page.inks.len()));
+    }
     if t.runes.glyph_set != "default" {
         out.push(format!("runes.glyph_set = {:?}: only \"default\" exists so far", t.runes.glyph_set));
     }
@@ -404,7 +416,10 @@ mod tests {
         assert_eq!(t.runes.particle, Particle::Snow);
         assert_eq!(t.runes.accent, Rgba::parse("#8fe3d6").unwrap());
         assert!(validate(&t, None).is_empty(), "{:?}", validate(&t, None));
+        assert_eq!(t.runes.page.inks[0], t.runes.page.ink_accent, "its own ink comes first");
         let d = parse("").unwrap();
+        assert_eq!(d.runes.page.inks.iter().map(|c| c.hex()).collect::<Vec<_>>(), ["#8a4316", "#2b1f15", "#2f5d57", "#5b2a4a"], "the spec's swatches");
+        assert!(!validate(&parse("[runes.page]\ninks = []").unwrap(), None).is_empty());
         assert_eq!((d.runes.stone_shape, d.runes.ley_lines), (StoneShape::Circle, false), "default stays the hearth look");
     }
 
