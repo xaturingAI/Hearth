@@ -889,6 +889,10 @@ impl App {
                             r.picker = Some((r.row, 0));
                         }
                         r.test = test;
+                        if p.split(':').any(|x| x == "saved") {
+                            r.note = Some("Saved".into());
+                            r.note_at = Some(std::time::Instant::now() + std::time::Duration::from_secs(10));
+                        }
                     } else if let Some(n) = row {
                         r.focus = n;
                     }

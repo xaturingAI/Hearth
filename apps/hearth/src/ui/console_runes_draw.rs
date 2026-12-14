@@ -441,7 +441,13 @@ impl Scene<'_> {
             let s = art::radial(hp.clamp(16, 600), hp.clamp(16, 600), 0.5, 0.5, 0.707, &[(0.0, rgb(acc), 0.22), (0.55, rgb(acc), 0.08), (0.72, rgb(acc), 0.0), (1.0, rgb(acc), 0.0)]);
             (s, 0.0)
         });
-        self.under_img(f, Rectangle::new(Point::new(CENTER.x - 130.0, CENTER.y - 130.0), Size::new(260.0, 260.0)), canvas::Image::new(hub).opacity(alpha * flick));
+        // Opening: the fire swells up while the stones light one by one.
+        let open_ms = match self.r.trans {
+            Some((Trans::Close, at)) if !self.reduce => Some(at.elapsed().as_secs_f32() * 1000.0),
+            _ => None,
+        };
+        let swell = open_ms.map_or(1.0, |ms| 0.4 + 0.6 * ease_out(ms / 450.0));
+        self.under_img(f, Rectangle::new(Point::new(CENTER.x - 130.0, CENTER.y - 130.0), Size::new(260.0, 260.0)), canvas::Image::new(hub).opacity(alpha * flick * swell));
         self.mesh_stroke(f, &Path::circle(CENTER, 130.0), Stroke::default().with_color(Color { a: 0.25 * alpha, ..acc }).with_width(1.0));
         // Hub column: glyph 72, name, summary, pill.
         let rune = &RUNES[focus];
@@ -453,7 +459,7 @@ impl Scene<'_> {
         self.put_text(f, Text {
             content: rune.summary.into(),
             position: Point::new(CENTER.x, gy + 118.0),
-            max_width: 224.0,
+            max_width: 252.0,
             color: a(p.text_soft, alpha),
             size: Pixels(13.0),
             line_height: LineHeight::Relative(1.4),
@@ -468,10 +474,19 @@ impl Scene<'_> {
         self.text(f, format!("{} · Open", self.btn(Btn::A)), pill.center(), 13.0, INTER_SEMI, a(p.bg[1], alpha), TextAlign::Center, Vertical::Center);
 
         // The stones.
+        let pop = match self.r.moved {
+            Some(at) if !self.reduce => (at.elapsed().as_millis() as f32 / super::POP_MS as f32).min(1.0),
+            _ => 1.0,
+        };
         for (i, rune) in RUNES.iter().enumerate() {
             let at = Self::stone_center(i);
             let on = i == focus;
-            let rad = if on { 38.0 } else { 30.0 };
+            // Clockwise from Display, 22 ms apart, each fading in 240 ms.
+            let alpha = match open_ms {
+                Some(ms) => ease_out((ms - i as f32 * 22.0) / 240.0),
+                None => alpha,
+            };
+            let rad = if on { 38.0 * (1.0 + 0.08 * (PI * pop).sin()) } else { 30.0 };
             let sc = at;
             if on && self.glow {
                 let (_, _, halo) = self.strength.radii();
@@ -515,7 +530,9 @@ impl Scene<'_> {
             } else {
                 (560.0 + h1 * 180.0 + (self.t * 1.3 + i as f32).sin() * 6.0, 470.0 + h2 * 90.0 - ph * 140.0)
             };
-            let fade = (ph * PI).sin();
+            // Fade out before reaching the hub's text (no specks on words).
+            let near_text = if snow { 1.0 } else { ((Point::new(x, y).distance(Point::new(CENTER.x, CENTER.y + 10.0)) - 60.0) / 60.0).clamp(0.0, 1.0) };
+            let fade = (ph * PI).sin() * near_text;
             self.halo(f, px, Point::new(x, y), size / 2.0, 8.0, 0.55, colour, alpha * fade);
             self.mesh_fill(f, &Path::circle(Point::new(x, y), size / 2.0), Color { a: alpha * fade, ..colour });
         }
@@ -532,17 +549,26 @@ impl Scene<'_> {
     fn rail(&self, f: &mut Frame, px: f32) {
         let p = self.pal;
         let breath = self.breath();
+        // Opening the book: the rail runes slide in from the left, 18 ms apart.
+        let open_ms = match self.r.trans {
+            Some((Trans::Open, at)) if !self.reduce => Some(at.elapsed().as_secs_f32() * 1000.0),
+            _ => None,
+        };
         for i in 0..RUNES.len() {
-            let cell = Self::rail_cell(i);
+            let e = open_ms.map_or(1.0, |ms| ease_out((ms - i as f32 * 18.0) / 220.0));
+            let mut cell = Self::rail_cell(i);
+            cell.x -= 24.0 * (1.0 - e);
+            let p = Pal { accent: a(p.accent, e), stone_focus: a(p.stone_focus, e), text: a(p.text, e), glyph_idle: a(p.glyph_idle, e), ..p };
             let on = i == self.r.focus;
             let gat = Point::new(cell.center_x() - 12.0, cell.center_y() - 12.0);
             if on {
                 self.mesh_fill(f, &Path::rounded_rectangle(cell.position(), cell.size(), 12.0.into()), p.stone_focus);
                 let ring = if self.r.rail { p.text } else { p.accent };
                 self.mesh_stroke(f, &Path::rounded_rectangle(cell.position(), cell.size(), 12.0.into()), Stroke::default().with_color(ring).with_width(2.0));
-                self.glyph_glow(f, px, i, gat, 24.0, 2.6, p.accent, self.radii(0.8), (0.9, 0.6), breath);
+                self.glyph_glow(f, px, i, gat, 24.0, 2.6, p.accent, self.radii(0.8), (0.9, 0.6), breath * e);
             }
             self.glyph(f, i, gat, 24.0, 2.6, if on { p.accent } else { a(p.glyph_idle, 0.85) });
+
         }
     }
 
@@ -592,69 +618,77 @@ impl Scene<'_> {
         self.mesh_fill(f, &Path::rectangle(Point::new(gx, BOOK.y), Size::new(rw, BOOK.height)), right);
         self.mesh_stroke(f, &Path::line(Point::new(gx, BOOK.y + 6.0), Point::new(gx, BOOK.y + BOOK.height - 6.0)), Stroke::default().with_color(a(p.rule, 0.6 * alpha)).with_width(1.0));
 
-        let k = alpha * page_a;
-        let i = self.r.focus;
-        let rune = &RUNES[i];
-        // Left page.
-        let x = BOOK.x + 44.0;
-        let back = Self::back_button();
-        self.mesh_stroke(f, &Path::rounded_rectangle(back.position(), back.size(), 8.0.into()), Stroke::default().with_color(a(p.rule, alpha)).with_width(1.0));
-        self.text(f, format!("{} · Back to the circle", self.btn(Btn::B)), Point::new(back.x + 14.0, back.center_y()), 13.0, INTER, a(p.ink_soft, alpha * 0.85), TextAlign::Left, Vertical::Center);
-        let mut y = back.y + back.height + 14.0;
-        self.text(f, tracked(&format!("CHAPTER {}", ROMAN[i])), Point::new(x, y), 13.0, CINZEL, a(p.ink_accent, k), TextAlign::Left, Vertical::Top);
-        y += 18.0 + 14.0;
-        let gat = Point::new(x, y);
-        // "Glowing ink": the page glyph with an ember glow when glow is on.
-        self.glyph_glow(f, px, i, gat, 88.0, 2.0, p.accent, (6.0, 18.0), (0.9, 0.6), k * self.breath());
-        self.glyph(f, i, gat, 88.0, 2.0, a(p.ink_accent, k));
-        y += 88.0 + 14.0;
-        self.text(f, rune.name, Point::new(x, y), 40.0, CINZEL, a(p.ink, k), TextAlign::Left, Vertical::Top);
-        y += 50.0 + 14.0;
-        self.put_text(f, Text {
-            content: rune.flavor.into(),
-            position: Point::new(x, y),
-            max_width: LEFT_W - 88.0,
-            color: a(p.ink_soft, k),
-            size: Pixels(21.0),
-            line_height: LineHeight::Relative(1.4),
-            font: CORMORANT_IT,
-            align_x: TextAlign::Left,
-            align_y: Vertical::Top,
-            shaping: Shaping::Advanced,
-        });
-        // What the page holds, honestly: built rows against stubs, on a
-        // plate at a fixed place above the footer (not while a picker or the
-        // controller test is open: then it would describe another view).
-        let foot = BOOK.y + BOOK.height - 40.0;
-        if self.r.picker.is_none() && !self.r.test {
-            let oy = foot - 70.0;
-            self.ornament(f, Point::new(x + 48.0, oy), k);
-            let built = rune.rows.iter().filter(|r| !matches!(r.bind, super::Bind::Todo(_))).count();
-            let todo = rune.rows.len() - built;
-            let (head, tail) = match (built, todo) {
-                (b, 0) => (format!("All {b} settings here work"), String::new()),
-                (0, t) => ("Nothing here works yet".to_owned(), format!(" · {t} to come")),
-                (b, t) => (format!("{b} of {} settings work", b + t), format!(" · {t} still to come")),
-            };
-            self.text(f, head.clone(), Point::new(x, oy + 16.0), 16.0, INTER_MED, a(p.ink_soft, k), TextAlign::Left, Vertical::Top);
-            if !tail.is_empty() {
-                self.text(f, tail, Point::new(x + head.chars().count() as f32 * 16.0 * 0.48 + 4.0, oy + 16.0), 16.0, INTER_MED, a(p.ink_accent, k), TextAlign::Left, Vertical::Top);
+        // A page turn slides the new page in from the side turned to.
+        let dx = if self.reduce { 0.0 } else { self.r.turn_dir as f32 * 14.0 * (1.0 - page_a) };
+        f.with_save(|f| {
+            f.translate(Vector::new(dx, 0.0));
+            let k = alpha * page_a;
+            let i = self.r.focus;
+            let rune = &RUNES[i];
+            // Left page.
+            let x = BOOK.x + 44.0;
+            let back = Self::back_button();
+            self.mesh_stroke(f, &Path::rounded_rectangle(back.position(), back.size(), 8.0.into()), Stroke::default().with_color(a(p.rule, alpha)).with_width(1.0));
+            self.text(f, format!("{} · Back to the circle", self.btn(Btn::B)), Point::new(back.x + 14.0, back.center_y()), 13.0, INTER, a(p.ink_soft, alpha * 0.85), TextAlign::Left, Vertical::Center);
+            let mut y = back.y + back.height + 14.0;
+            self.text(f, tracked(&format!("CHAPTER {}", ROMAN[i])), Point::new(x, y), 13.0, CINZEL, a(p.ink_accent, k), TextAlign::Left, Vertical::Top);
+            y += 18.0 + 14.0;
+            let gat = Point::new(x, y);
+            // "Glowing ink": the page glyph with an ember glow when glow is on.
+            self.glyph_glow(f, px, i, gat, 88.0, 2.0, p.accent, (6.0, 18.0), (0.9, 0.6), k * self.breath());
+            self.glyph(f, i, gat, 88.0, 2.0, a(p.ink_accent, k));
+            y += 88.0 + 14.0;
+            self.text(f, rune.name, Point::new(x, y), 40.0, CINZEL, a(p.ink, k), TextAlign::Left, Vertical::Top);
+            y += 50.0 + 14.0;
+            self.put_text(f, Text {
+                content: rune.flavor.into(),
+                position: Point::new(x, y),
+                max_width: LEFT_W - 88.0,
+                color: a(p.ink_soft, k),
+                size: Pixels(21.0),
+                line_height: LineHeight::Relative(1.4),
+                font: CORMORANT_IT,
+                align_x: TextAlign::Left,
+                align_y: Vertical::Top,
+                shaping: Shaping::Advanced,
+            });
+            // What the page holds, honestly: built rows against stubs, on a
+            // plate at a fixed place above the footer (not while a picker or the
+            // controller test is open: then it would describe another view).
+            let foot = BOOK.y + BOOK.height - 40.0;
+            if self.r.picker.is_none() && !self.r.test {
+                let oy = foot - 70.0;
+                self.ornament(f, Point::new(x + 48.0, oy), k);
+                let built = rune.rows.iter().filter(|r| !matches!(r.bind, super::Bind::Todo(_))).count();
+                let todo = rune.rows.len() - built;
+                let (head, tail) = match (built, todo) {
+                    (b, 0) => (format!("All {b} settings here work"), String::new()),
+                    (0, t) => ("Nothing here works yet".to_owned(), format!(" · {t} to come")),
+                    (b, t) => (format!("{b} of {} settings work", b + t), format!(" · {t} still to come")),
+                };
+                self.text(f, head.clone(), Point::new(x, oy + 16.0), 16.0, INTER_MED, a(p.ink_soft, k), TextAlign::Left, Vertical::Top);
+                if !tail.is_empty() {
+                    self.text(f, tail, Point::new(x + head.chars().count() as f32 * 16.0 * 0.48 + 4.0, oy + 16.0), 16.0, INTER_MED, a(p.ink_accent, k), TextAlign::Left, Vertical::Top);
+                }
             }
+            if self.r.picker.is_some() {
+            self.ornament(f, Point::new(x + 48.0, foot - 70.0), k);
+            self.text(f, format!("Choose one: {} picks it, {} goes back", self.btn(Btn::A), self.btn(Btn::B)), Point::new(x, foot - 54.0), 16.0, INTER_MED, a(p.ink_soft, k), TextAlign::Left, Vertical::Top);
         }
         self.text(f, format!("Page {} of {}", i + 1, RUNES.len()), Point::new(x, foot), 14.0, INTER, a(p.ink_soft, alpha * 0.85), TextAlign::Left, Vertical::Bottom);
 
-        // Right page: rows, or a picker.
-        if self.r.test {
-            self.pad_test(f, k);
-        } else if let Some((prow, at)) = self.r.picker {
-            self.picker(f, prow, at, k);
-        } else {
-            for (n, def) in rune.rows.iter().enumerate() {
-                self.row(f, n, def, k, n + 1 == rune.rows.len());
+            // Right page: rows, or a picker.
+            if self.r.test {
+                self.pad_test(f, k);
+            } else if let Some((prow, at)) = self.r.picker {
+                self.picker(f, prow, at, k);
+            } else {
+                for (n, def) in rune.rows.iter().enumerate() {
+                    self.row(f, n, def, k, n + 1 == rune.rows.len());
+                }
             }
-        }
-        // A short page (or picker) ends with a centred ink ornament so the
-        // lower half is a page end, not missing content.
+            // The right page ends on the same line as the left page's plate, so
+        // the spread reads as one design (skipped where rows reach it).
         let used = if self.r.test {
             7
         } else if let Some((prow, _)) = self.r.picker {
@@ -662,31 +696,32 @@ impl Scene<'_> {
         } else {
             rune.rows.len()
         };
-        if used <= 5 {
-            let bottom = if self.r.picker.is_some() { Self::option_rect(used.max(1) - 1).y + 56.0 } else { Self::row_rect(used.max(1) - 1).y + ROW_H };
-            let oy = (bottom + 36.0).clamp(BOOK.y + BOOK.height - 132.0, BOOK.y + BOOK.height - 84.0);
-            self.ornament(f, Point::new(Self::right_x() + Self::right_w() / 2.0, oy), k);
+        let plate_y = BOOK.y + BOOK.height - 40.0 - 70.0;
+        let bottom = if self.r.picker.is_some() { Self::option_rect(used.max(1) - 1).y + 56.0 } else { Self::row_rect(used.max(1) - 1).y + ROW_H };
+        if !self.r.test && bottom + 16.0 < plate_y {
+            self.ornament(f, Point::new(Self::right_x() + Self::right_w() / 2.0, plate_y), k);
         }
-        let note_k = match self.r.note_at {
-            Some(at) => 1.0 - ((at.elapsed().as_millis() as f32 - super::SAVED_MS as f32) / 400.0).clamp(0.0, 1.0),
-            None => 1.0,
-        };
-        if let Some(note) = self.r.note.as_ref().filter(|_| note_k > 0.0) {
-            let k = k * note_k;
-            let ny = BOOK.y + BOOK.height - 40.0;
-            self.put_text(f, Text {
-                content: note.clone(),
-                position: Point::new(Self::right_x(), ny),
-                max_width: Self::right_w(),
-                color: a(p.ink_soft, k),
-                size: Pixels(14.0),
-                line_height: LineHeight::Relative(1.3),
-                font: INTER,
-                align_x: TextAlign::Left,
-                align_y: Vertical::Bottom,
-                shaping: Shaping::Advanced,
-            });
-        }
+            let note_k = match self.r.note_at {
+                Some(at) => 1.0 - ((at.elapsed().as_millis() as f32 - super::SAVED_MS as f32) / 400.0).clamp(0.0, 1.0),
+                None => 1.0,
+            };
+            if let Some(note) = self.r.note.as_ref().filter(|_| note_k > 0.0) {
+                let k = k * note_k;
+                let ny = BOOK.y + BOOK.height - 40.0;
+                self.put_text(f, Text {
+                    content: note.clone(),
+                    position: Point::new(Self::right_x(), ny),
+                    max_width: Self::right_w(),
+                    color: a(p.ink_soft, k),
+                    size: Pixels(14.0),
+                    line_height: LineHeight::Relative(1.3),
+                    font: INTER,
+                    align_x: TextAlign::Left,
+                    align_y: Vertical::Bottom,
+                    shaping: Shaping::Advanced,
+                });
+            }
+        });
     }
 
     /// A small ink ornament: two rules and a diamond, centred on `c`.
@@ -729,7 +764,7 @@ impl Scene<'_> {
         let mid = rect.center_y();
         // Rows not built yet step back so the working ones lead.
         let stub = matches!(def.bind, super::Bind::Todo(_));
-        self.text(f, def.label, Point::new(rect.x, mid), 22.0, CORMORANT, a(p.ink, if stub { 0.55 * k } else { k }), TextAlign::Left, Vertical::Center);
+        self.text(f, def.label, Point::new(rect.x, mid), 22.0, CORMORANT, a(p.ink, if stub { 0.68 * k } else { k }), TextAlign::Left, Vertical::Center);
         let right = rect.x + rect.width;
         match super::shown(&self.app.ctx.config, &self.env, def.bind) {
             Shown::Value(v) | Shown::Action(v) => {
@@ -749,6 +784,10 @@ impl Scene<'_> {
                 let pos = if on { t } else { 1.0 - t };
                 let mix = |p0: Color, p1: Color, k: f32| Color { r: p0.r + (p1.r - p0.r) * k, g: p0.g + (p1.g - p0.g) * k, b: p0.b + (p1.b - p0.b) * k, a: 1.0 };
                 self.mesh_fill(f, &Path::rounded_rectangle(track.position(), track.size(), 15.0.into()), a(mix(off_col, p.control, pos), k));
+                if pos < 0.5 {
+                    // Off: an ink outline, so it reads on the focused band too.
+                    self.mesh_stroke(f, &Path::rounded_rectangle(track.position(), track.size(), 15.0.into()), Stroke::default().with_color(a(p.ink_soft, 0.55 * k)).with_width(1.5));
+                }
                 let kx = track.x + 3.0 + 12.0 + pos * (track.width - 6.0 - 24.0);
                 self.mesh_fill(f, &Path::circle(Point::new(kx, mid), 12.0), a(Color::from_rgb8(0xff, 0xf8, 0xea), k));
             }
@@ -775,7 +814,7 @@ impl Scene<'_> {
             }
             Shown::Todo(key) => {
                 // Not built yet: said plainly, in the page's own italic, once.
-                self.text(f, format!("not yet · TODO(settings): {key}"), Point::new(right, mid), 17.0, CORMORANT_IT, a(p.ink_soft, 0.8 * k), TextAlign::Right, Vertical::Center);
+                self.text(f, format!("not yet · TODO(settings): {key}"), Point::new(right, mid), 18.0, CORMORANT_IT, a(p.ink_soft, 0.95 * k), TextAlign::Right, Vertical::Center);
             }
         }
     }
@@ -846,7 +885,7 @@ impl Scene<'_> {
             let dot = Point::new(c.x + xy.0 as f32 / full * rad, c.y + xy.1 as f32 / full * rad);
             self.mesh_fill(f, &Path::circle(dot, 9.0), a(p.ink, k));
             self.text(f, label, Point::new(c.x, top + 2.0 * rad + 12.0), 15.0, INTER_MED, a(p.ink_soft, k), TextAlign::Center, Vertical::Top);
-            self.text(f, format!("{:+6}  {:+6}", xy.0, xy.1), Point::new(c.x, top + 2.0 * rad + 34.0), 15.0, INTER_MED, a(p.ink_soft, k), TextAlign::Center, Vertical::Top);
+            self.text(f, format!("{}  {}", signed(xy.0), signed(xy.1)), Point::new(c.x, top + 2.0 * rad + 34.0), 15.0, INTER_MED, a(p.ink_soft, k), TextAlign::Center, Vertical::Top);
         };
         let lc = (cal.left_center[0], cal.left_center[1]);
         stick(f, x0 + rad + 4.0, "Left stick", left, lc, Some(cal.stick_percent as f32 / 100.0));
@@ -1079,6 +1118,11 @@ enum Btn {
     Ls,
     Lb,
     Rb,
+}
+
+/// A number with a real minus sign (or a plus).
+fn signed(v: i16) -> String {
+    if v < 0 { format!("\u{2212}{}", (v as i32).abs()) } else { format!("+{v}") }
 }
 
 fn clip(s: &str, n: usize) -> String {

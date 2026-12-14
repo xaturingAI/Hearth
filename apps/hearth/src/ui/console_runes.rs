@@ -683,6 +683,11 @@ pub struct Runes {
     pub changed: Option<(usize, usize, Instant)>,
     /// When the note was set (a "Saved" note fades after a moment).
     pub note_at: Option<Instant>,
+    /// When focus last moved on the circle (the stone pops).
+    pub moved: Option<Instant>,
+    /// Direction of the last page turn (-1 back, 1 forward): the page
+    /// slides in from that side.
+    pub turn_dir: i8,
     pub sprites: RefCell<Sprites>,
 }
 
@@ -702,6 +707,8 @@ impl Runes {
             pressed: None,
             changed: None,
             note_at: None,
+            moved: None,
+            turn_dir: 1,
             sprites: RefCell::new(Sprites::default()),
         }
     }
@@ -788,7 +795,11 @@ pub fn animating(app: &App, r: &Runes) -> bool {
         || recent(r.pressed.map(|p| p.2), PRESS_MS)
         || recent(r.changed.map(|c| c.2), SLIDE_MS)
         || recent(r.note_at, SAVED_MS + 400)
+        || recent(r.moved, POP_MS)
 }
+
+/// The focus pop on the circle.
+pub const POP_MS: u64 = 220;
 
 /// The press flash, the toggle slide, and how long "Saved" stays.
 pub const PRESS_MS: u64 = 160;
@@ -921,6 +932,7 @@ fn turn_to(app: &mut App, page: usize) {
     end_test(app);
     with(app, |r| {
         if r.focus != page {
+            r.turn_dir = if page == ring_step(r.focus, RUNES.len(), -1) || (page < r.focus && page != ring_step(r.focus, RUNES.len(), 1)) { -1 } else { 1 };
             r.focus = page;
             r.row = 0;
             r.picker = None;
@@ -1003,10 +1015,16 @@ pub fn act(app: &mut App, a: Action) -> Task<Message> {
     match view {
         View::Circle => match a {
             Action::Left | Action::Up | Action::PageLeft => {
-                with(app, |r| r.focus = ring_step(focus, RUNES.len(), -1));
+                with(app, |r| {
+                    r.focus = ring_step(focus, RUNES.len(), -1);
+                    r.moved = Some(Instant::now());
+                });
             }
             Action::Right | Action::Down | Action::PageRight => {
-                with(app, |r| r.focus = ring_step(focus, RUNES.len(), 1));
+                with(app, |r| {
+                    r.focus = ring_step(focus, RUNES.len(), 1);
+                    r.moved = Some(Instant::now());
+                });
             }
             Action::Confirm => {
                 with(app, |r| {
@@ -1120,7 +1138,10 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
         Hit::GlowPill => toggle_glow_now(app),
         Hit::Stone(i) if i == focus => act(app, Action::Confirm),
         Hit::Stone(i) => {
-            with(app, |r| r.focus = i);
+            with(app, |r| {
+                r.focus = i;
+                r.moved = Some(Instant::now());
+            });
             Task::none()
         }
         Hit::Hub => act(app, Action::Confirm),
