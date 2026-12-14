@@ -1210,6 +1210,146 @@ mod tests {
         }
     }
 
+    // ----- Must not break: the rows tell the truth -------------------------
+
+    /// The config fields a row may change (all others must stay as they were).
+    fn owned(cfg: &mut Config, b: Bind, from: &Config) {
+        match b {
+            Screens => cfg.console.screens = from.console.screens.clone(),
+            MainScreen => cfg.console.main_screen = from.console.main_screen.clone(),
+            Scale => cfg.ui.scale = from.ui.scale,
+            DefaultRunner => cfg.runners.default = from.runners.default.clone(),
+            Backdrop => cfg.console.theme = from.console.theme.clone(),
+            Compositor => cfg.console.compositor = from.console.compositor.clone(),
+            // Glow on brings a visible strength back; a strength above "off"
+            // turns glow on: the pair is one setting.
+            Glow | GlowStrength => {
+                cfg.runes.glow = from.runes.glow;
+                cfg.runes.glow_strength = from.runes.glow_strength.clone();
+            }
+            Flicker => cfg.runes.flicker = from.runes.flicker,
+            Ink => cfg.runes.ink = from.runes.ink.clone(),
+            StickSensitivity => cfg.controllers.stick_percent = from.controllers.stick_percent,
+            TriggerPoint => cfg.controllers.trigger_percent = from.controllers.trigger_percent,
+            _ => {}
+        }
+    }
+
+    /// A config where every field a row reads differs from the default, with
+    /// the answer each row must show for it.
+    fn touched() -> (Config, Vec<(Bind, Shown)>) {
+        let mut c = Config::default();
+        c.console.screens = "extend".into();
+        c.console.main_screen = "HDMI-A-1".into();
+        c.ui.scale = 1.25;
+        c.runners.default = Some(PathBuf::from("/opt/runners/wine-ge"));
+        c.console.theme = "winter-ice".into();
+        c.console.compositor = "cage".into();
+        c.runes.glow = Some(false);
+        c.runes.glow_strength = "blaze".into();
+        c.runes.flicker = Some(false);
+        c.runes.ink = INKS[2].into();
+        c.controllers.stick_percent = 40;
+        c.controllers.trigger_percent = 80;
+        let answers = vec![
+            (Screens, Shown::Value("Console on the main screen, others beside it".into())),
+            (MainScreen, Shown::Value("HDMI-A-1".into())),
+            (Scale, Shown::Value("125 %".into())),
+            (DefaultRunner, Shown::Value("wine-ge".into())),
+            (Backdrop, Shown::Value("winter-ice".into())),
+            (Compositor, Shown::Value("Cage".into())),
+            (Glow, Shown::Toggle(false)),
+            (GlowStrength, Shown::Slider { at: 3, of: 4, label: "Blaze".into() }),
+            (Flicker, Shown::Toggle(false)),
+            (Ink, Shown::Swatches { colors: INKS.iter().map(|s| s.to_string()).collect(), at: Some(2) }),
+            (StickSensitivity, Shown::Slider { at: 4, of: 5, label: "Very high".into() }),
+            (TriggerPoint, Shown::Slider { at: 4, of: 5, label: "Very firm".into() }),
+        ];
+        (c, answers)
+    }
+
+    fn saved_and_loaded(cfg: &Config, dir: &std::path::Path, n: usize) -> Config {
+        let file = dir.join(format!("c{n}.toml"));
+        cfg.save(&file).expect("save");
+        Config::load(&file).expect("load")
+    }
+
+    /// Must not break (100x stage 5): every Settings row shows exactly what
+    /// config.toml holds, saves exactly what it shows, and changes nothing but
+    /// its own setting. Every row, every action it offers (each picker choice,
+    /// left/right/A), from the default config and from a config where every
+    /// field differs. Bounded: two start configs, all rows and actions.
+    #[test]
+    fn must_not_break_rows_tell_the_truth() {
+        let env = env();
+        let dir = std::env::temp_dir().join(format!("hearth-runes-mnb-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (touched_cfg, answers) = touched();
+        // 1. Each row reads its own key: known answers on the touched config.
+        for (b, want) in &answers {
+            assert_eq!(&shown(&touched_cfg, &env, *b), want, "{b:?} reads the wrong setting");
+        }
+        let mut checked = 0usize;
+        let mut n = 0usize;
+        for start in [Config::default(), touched_cfg.clone()] {
+            for rune in &RUNES {
+                for def in rune.rows {
+                    let b = def.bind;
+                    // Every action the row offers.
+                    let mut actions: Vec<Box<dyn Fn(&mut Config) -> Option<Effect>>> = Vec::new();
+                    for (_, v) in options(&start, &env, b) {
+                        actions.push(Box::new(move |c: &mut Config| Some(set(c, &env_static(), b, &v))));
+                    }
+                    for dir_ in [-1, 0, 1] {
+                        actions.push(Box::new(move |c: &mut Config| adjust(c, &env_static(), b, dir_)));
+                    }
+                    for act in &actions {
+                        let mut cfg = start.clone();
+                        let effect = act(&mut cfg);
+                        // 2. Nothing but the row's own setting changed.
+                        let (mut a, mut z) = (start.clone(), cfg.clone());
+                        owned(&mut a, b, &Config::default());
+                        owned(&mut z, b, &Config::default());
+                        assert_eq!(a, z, "{} / {}: changed another setting", rune.name, def.label);
+                        // 3. Stubs and refused changes leave the config alone.
+                        if matches!(b, Todo(_)) || matches!(effect, None | Some(Effect::None)) {
+                            assert_eq!(cfg, start, "{} / {}: a no-op changed the config", rune.name, def.label);
+                        }
+                        // 4. What the row shows is what config.toml holds after a
+                        //    real save and load.
+                        n += 1;
+                        let back = saved_and_loaded(&cfg, &dir, n);
+                        assert_eq!(back, cfg, "{} / {}: config does not round-trip", rune.name, def.label);
+                        assert_eq!(shown(&back, &env, b), shown(&cfg, &env, b), "{} / {}: shown value differs after reload", rune.name, def.label);
+                        // 5. A picker choice is the value held, and shown.
+                        if let Some(Effect::Save | Effect::Theme) = effect
+                            && !options(&cfg, &env, b).is_empty()
+                        {
+                            let now = current(&back, b);
+                            assert!(options(&back, &env, b).iter().any(|o| o.1 == now), "{} / {}: holds {now:?}, not one of its choices", rune.name, def.label);
+                        }
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        // 6. In the login session, screens rows never write before the trial is kept.
+        let session = Env { in_session: true, ..env.clone() };
+        for (b, v) in [(Screens, "single"), (Screens, "mirror"), (MainScreen, "eDP-1"), (MainScreen, "")] {
+            let mut cfg = touched_cfg.clone();
+            let e = set(&mut cfg, &session, b, v);
+            assert!(matches!(e, Effect::TryScreens(_) | Effect::TryMainScreen(_)), "{b:?} {v}: {e:?}");
+            assert_eq!(cfg, touched_cfg, "{b:?} {v}: wrote before the trial was kept");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        eprintln!("must_not_break_rows_tell_the_truth: {checked} row actions checked from 2 start configs, 12 known answers, 4 session trials");
+        assert!(checked > 150, "only {checked} actions checked");
+    }
+
+    fn env_static() -> Env {
+        env()
+    }
+
     #[test]
     fn pages_open_on_a_working_row() {
         assert_eq!(RUNES[9].rows[first_working_row(9)].label, "Return to desktop", "Power opens away from Quit and the stubs");
