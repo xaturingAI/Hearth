@@ -878,6 +878,10 @@ impl Scene<'_> {
             });
             return;
         };
+        // Which pad is shown (the one that pressed last, else the first).
+        if let Some(name) = self.con.pads.iter().find(|p| Some(p.0) == self.con.last_pad).or(self.con.pads.first()).map(|p| p.1.clone()) {
+            self.text(f, name, Point::new(x0 + w, BOOK.y + 32.0 + 18.0), 15.0, INTER_MED, a(p.ink_soft, k), TextAlign::Right, Vertical::Center);
+        }
         let cal = &self.app.ctx.config.controllers;
         let full = 32767.0f32;
         let rad = 66.0;

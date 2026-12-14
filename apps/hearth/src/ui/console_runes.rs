@@ -877,8 +877,8 @@ fn apply(app: &mut App, e: Effect) -> Task<Message> {
             Task::none()
         }
         Effect::Controllers => {
+            // saved() also hands the calibration to the input thread.
             let note = saved(app);
-            super::apply_calibration(&app.ctx.config);
             mark_changed(app, note);
             Task::none()
         }
@@ -955,6 +955,43 @@ pub fn save_or_restore(cfg: &mut Config, before: Option<Config>, path: &std::pat
             Some(format!("Not saved, nothing changed: {e}"))
         }
     }
+}
+
+/// Takes a resting stick position as the left stick's centre. Ok: the note
+/// to show once it is saved; Err: why nothing changed.
+pub fn centre_from(cfg: &mut Config, xy: Option<(i16, i16)>, pad: Option<&str>) -> Result<String, String> {
+    match xy {
+        None => Err("Move a stick once so Hearth can see it, then press again".into()),
+        Some((x, y)) if !centre_ok((x, y)) => Err(format!("Let go of the stick first: it is {} % off centre", x.unsigned_abs().max(y.unsigned_abs()) as u32 * 100 / 32767)),
+        Some((x, y)) => {
+            cfg.controllers.left_center = [x, y];
+            Ok(match pad {
+                Some(name) => format!("Centre set from {name}: {x}, {y}"),
+                None => format!("Centre set to {x}, {y}"),
+            })
+        }
+    }
+}
+
+/// The note after a calibration change: the success text only when the
+/// save worked (a failed save was rolled back and says so).
+pub fn note_after_save(failed: Option<String>, success: String) -> String {
+    failed.unwrap_or(success)
+}
+
+/// Saves a calibration change and shows the truth about it.
+fn commit_controllers(app: &mut App, success: String) -> Task<Message> {
+    let before = app.console.as_ref().and_then(|c| c.runes.as_ref()).and_then(|r| r.before.clone());
+    let path = app.ctx.paths.config_file();
+    let failed = save_or_restore(&mut app.ctx.config, before, &path);
+    super::apply_calibration(&app.ctx.config);
+    let ok = failed.is_none();
+    let note = note_after_save(failed, success);
+    with(app, |r| {
+        r.note = Some(note);
+        r.note_at = if ok { Some(Instant::now()) } else { None };
+    });
+    Task::none()
 }
 
 /// Remembers the config before an input is handled (see `Runes::before`).
@@ -1083,27 +1120,30 @@ pub fn act(app: &mut App, a: Action) -> Task<Message> {
         View::Book if app.console.as_ref().and_then(|c| c.runes.as_ref()).is_some_and(|r| r.test) => match a {
             Action::Back => end_test(app),
             Action::Confirm => {
-                // The left stick's rest position becomes its centre.
-                // The pad that pressed A (else the first one seen).
-                let left = app.console.as_ref().and_then(|c| c.last_pad.and_then(|p| c.axes.iter().find(|a| a.0 == p)).or(c.axes.first())).map(|a| a.1);
-                let note = match left.map(|xy| (xy, centre_ok(xy))) {
-                    Some(((x, y), true)) => {
-                        app.ctx.config.controllers.left_center = [x, y];
-                        format!("Centre set to {x}, {y}")
+                // The left stick's rest position becomes its centre, from the
+                // pad that pressed last (else the first one seen), named.
+                let (xy, name) = app
+                    .console
+                    .as_ref()
+                    .map(|c| {
+                        let ax = c.last_pad.and_then(|p| c.axes.iter().find(|a| a.0 == p)).or(c.axes.first());
+                        let name = ax.and_then(|a| c.pads.iter().find(|p| p.0 == a.0)).map(|p| p.1.clone());
+                        (ax.map(|a| a.1), name)
+                    })
+                    .unwrap_or((None, None));
+                match centre_from(&mut app.ctx.config, xy, name.as_deref()) {
+                    Ok(success) => return commit_controllers(app, success),
+                    Err(why) => {
+                        with(app, |r| {
+                            r.note = Some(why);
+                            r.note_at = None;
+                        });
                     }
-                    Some(((x, y), false)) => format!("Let go of the stick first: it is {} % off centre", (x.unsigned_abs().max(y.unsigned_abs()) as u32 * 100 / 32767)),
-                    None => "Move a stick once so Hearth can see it, then press again".into(),
-                };
-                let left = left.filter(|xy| centre_ok(*xy));
-                let t = if left.is_some() { apply(app, Effect::Controllers) } else { Task::none() };
-                with(app, |r| r.note = Some(note));
-                return t;
+                }
             }
             Action::Manage => {
                 app.ctx.config.controllers.left_center = [0, 0];
-                let t = apply(app, Effect::Controllers);
-                with(app, |r| r.note = Some("Centre reset".into()));
-                return t;
+                return commit_controllers(app, "Centre reset".into());
             }
             _ => {}
         },
@@ -1404,6 +1444,24 @@ mod tests {
         assert!(note.is_some_and(|n| n.starts_with("Not saved")));
         assert_eq!(cfg, before, "the unsaved change is gone, so rows show what is on disk");
         assert_eq!(shown(&cfg, &env(), Glow), Shown::Toggle(true));
+    }
+
+    #[test]
+    fn centre_failed_save_never_says_set() {
+        let before = Config::default();
+        let mut cfg = before.clone();
+        let success = centre_from(&mut cfg, Some((1200, -800)), Some("Xbox One S Controller")).unwrap();
+        assert_eq!(success, "Centre set from Xbox One S Controller: 1200, -800");
+        assert_eq!(cfg.controllers.left_center, [1200, -800]);
+        let failed = save_or_restore(&mut cfg, Some(before.clone()), std::path::Path::new("/nonexistent-hearth-dir/x/config.toml"));
+        let note = note_after_save(failed, success);
+        assert!(note.starts_with("Not saved"), "said {note:?}");
+        assert_eq!(cfg.controllers.left_center, [0, 0], "rolled back");
+        // A held stick changes nothing.
+        let mut held = before.clone();
+        assert!(centre_from(&mut held, Some((20_000, 0)), None).unwrap_err().contains("61 %"));
+        assert_eq!(held, before);
+        assert!(centre_from(&mut held, None, None).is_err());
     }
 
     #[test]
