@@ -45,7 +45,14 @@ pub fn run(mode: Mode) -> anyhow::Result<()> {
         Mode::Mini => iced::window::Settings { size: iced::Size::new(360.0, 640.0), ..Default::default() },
         // Closing the window asks first while something downloads.
         Mode::Desktop => iced::window::Settings { size: iced::Size::new(1180.0, 760.0), exit_on_close_request: false, ..Default::default() },
-        Mode::Console if windowed => iced::window::Settings { size: iced::Size::new(1600.0, 900.0), exit_on_close_request: false, ..Default::default() },
+        Mode::Console if windowed => {
+            // HEARTH_WINDOW=1920x1080: a test window of exactly that size.
+            let (w, h) = std::env::var("HEARTH_WINDOW")
+                .ok()
+                .and_then(|v| v.split_once('x').and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))))
+                .unwrap_or((1600.0, 900.0));
+            iced::window::Settings { size: iced::Size::new(w, h), exit_on_close_request: false, ..Default::default() }
+        }
         Mode::Console => iced::window::Settings { fullscreen: true, decorations: false, exit_on_close_request: false, ..Default::default() },
     };
     iced::application(move || App::boot(mode), App::update, App::view)

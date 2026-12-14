@@ -188,6 +188,9 @@ pub struct Console {
     pub axes: Vec<PadAxes>,
     /// The last button pressed, by name (controller test).
     pub last_button: Option<String>,
+    /// `HEARTH_FPS=1`: frames this second, when the second began, the
+    /// slowest frame gap in it.
+    fps: Option<(u32, Instant, Duration, Option<Instant>)>,
 }
 
 /// One pad's raw sticks and triggers: (pad, left x/y, right x/y, LT/RT).
@@ -326,6 +329,7 @@ impl Console {
             toast: None,
             axes: Vec::new(),
             last_button: None,
+            fps: std::env::var_os("HEARTH_FPS").map(|_| (0, Instant::now(), Duration::ZERO, None)),
         };
         apply_calibration(&app.ctx.config);
         c.backdrop = c.selected.and_then(|id| app.game(id)).and_then(|g| backdrop_for(app, g));
@@ -659,6 +663,22 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
         Msg::Clock => c.clock = clock_text(),
         Msg::Frame(now) => {
             let dt = c.last_frame.map_or(Duration::ZERO, |t| now - t);
+            if let Some((n, since, worst, last)) = c.fps.as_mut() {
+                // Frame meter: frames per second and the slowest frame, once
+                // a second, while anything animates.
+                *n += 1;
+                if let Some(l) = *last {
+                    *worst = (*worst).max(now.saturating_duration_since(l));
+                }
+                *last = Some(now);
+                let span = now.saturating_duration_since(*since);
+                if span >= Duration::from_secs(1) {
+                    let line = format!("fps {:.1}  slowest frame {:.1} ms", *n as f32 / span.as_secs_f32(), worst.as_secs_f32() * 1000.0);
+                    tracing::info!("{line}");
+                    eprintln!("{line}");
+                    (*n, *since, *worst) = (0, now, Duration::ZERO);
+                }
+            }
             c.last_frame = Some(now);
             c.fade = (c.fade + dt.as_secs_f32() / FADE.as_secs_f32()).min(1.0);
             if c.fade >= 1.0 {
