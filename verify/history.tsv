@@ -891,3 +891,5 @@ ts	id	event	commit	hash	note	result
 2026-12-14T00:37:36Z	runes-rows-truth	run	51d7859	defedc906bafdb20	exit 0, 0.9 s	holds
 2026-12-14T00:37:44Z	runes-rows-truth	sync	51d7859	defedc906bafdb20	read the tightened test (exact saved choice, stubs refuse, glow/flicker apart); 6 hand-planted defects all caught	holds
 2026-12-14T00:37:53Z	runes-rows-truth	run	51d7859	defedc906bafdb20	exit 0, 0.9 s	holds
+2026-12-14T02:45:44Z	runes-rows-truth	run	d427835	efaf59d01b114a5d	exit 0, 41.2 s	holds
+2026-12-14T02:46:26Z	runes-rows-truth	sync	d427835	efaf59d01b114a5d	ink swatches now come from the theme (inks()); the check still covers every row incl. Ink with the default theme's swatches	holds
