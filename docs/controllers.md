@@ -56,6 +56,8 @@ trigger point and **Test and calibrate** (live sticks/triggers; A stores the
 left stick's rest position as its centre, X resets). These change Hearth's
 menus only; games read pads themselves.
 
+Owner-confirmed 2026-12-13 (Xbox One S, USB, Corsair mouse plugged in): sticks, d-pad, buttons and trigger pressure all show correctly in Settings → Controllers → Test and calibrate.
+
 ## Not done yet
 
 - Battery level, rumble on confirm, a controller test screen inside Hearth

@@ -26,6 +26,8 @@ Hearth's own Steam client (`crates/hearth-steamclient`):
    real config; rows not built yet say `TODO(settings): <key>`. Display
    layout / Console shows on go through the 15 s screens trial in the login
    session. Screenshots: `HEARTH_SCREENSHOT_PAGE=console-settings[:<page>][:glowoff]`.
+   Controllers page confirmed by the owner 2026-12-13 (sticks, d-pad,
+   buttons, trigger pressure); polish passes 1-3 done and judged.
 
 1. **Hearth login session** (rebuilt 2026-12-13 evening, needs your test).
    Install the new Hearth first (no root):
