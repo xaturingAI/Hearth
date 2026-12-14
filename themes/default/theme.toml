@@ -72,3 +72,11 @@ ink_accent = "#8a4316"     # chapter numbers, the page glyph
 rule = "#c9b48f"           # dashed lines between rows
 control = "#b5611f"        # toggles, sliders, focused row
 inks = ["#8a4316", "#2b1f15", "#2f5d57", "#5b2a4a"]  # Rice page ink swatches
+
+# Sound (Settings → Audio). Paths are inside this folder; a file missing
+# here comes from Hearth's built-in theme.
+[sounds]
+pack = "sounds"           # interface sounds: move, select, back, toggle, page, open, close, error (.wav/.ogg/.mp3)
+pack_name = "Embers"      # its name in Settings → Audio → Sound pack
+music = ["Morning-Light/Morning-Light.mp3"]   # played in order, looped; paused while a game runs
+music_credit = "Music by Eric Matyas · www.soundimage.org"   # shown in Settings → Audio (the licence asks for it in the app)

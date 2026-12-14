@@ -29,6 +29,8 @@ const BOOK: Rectangle = Rectangle { x: 152.0, y: 96.0, width: 1080.0, height: 54
 const HINT_TOP: f32 = H - 60.0;
 const LEFT_W: f32 = 1080.0 * 0.46;
 const ROW_H: f32 = 64.0;
+/// Rows of a sub-page (Equalizer: a title and seven rows).
+const SUB_ROW_H: f32 = 56.0;
 const RAIL_CELL: f32 = 46.0;
 const RAIL_GAP: f32 = 8.0;
 
@@ -664,6 +666,15 @@ impl Scene<'_> {
         Rectangle::new(Point::new(Self::right_x(), BOOK.y + 32.0 + i as f32 * ROW_H), Size::new(Self::right_w(), ROW_H))
     }
 
+    /// A row of a sub-page (under its title, a little shorter so seven
+    /// fit), or of the rune's page.
+    pub fn sub_row_rect(sub: Option<super::Sub>, i: usize) -> Rectangle {
+        match sub {
+            None => Self::row_rect(i),
+            Some(_) => Rectangle::new(Point::new(Self::right_x(), BOOK.y + 32.0 + 44.0 + i as f32 * SUB_ROW_H), Size::new(Self::right_w(), SUB_ROW_H)),
+        }
+    }
+
     pub fn back_button() -> Rectangle {
         Rectangle::new(Point::new(BOOK.x + 44.0, BOOK.y + 40.0), Size::new(est("B · Back to the circle", 13.0) + 28.0, 30.0))
     }
@@ -709,7 +720,8 @@ impl Scene<'_> {
             let x = BOOK.x + 44.0;
             let back = Self::back_button();
             self.mesh_stroke(f, &Path::rounded_rectangle(back.position(), back.size(), 8.0.into()), Stroke::default().with_color(a(p.rule, alpha)).with_width(1.0));
-            self.text(f, format!("{} · Back to the circle", self.btn(Btn::B)), Point::new(back.x + 14.0, back.center_y()), 13.0, INTER, a(p.ink_soft, alpha * 0.85), TextAlign::Left, Vertical::Center);
+            let back_to = if self.r.sub.is_some() { "Back to Audio" } else { "Back to the circle" };
+            self.text(f, format!("{} · {back_to}", self.btn(Btn::B)), Point::new(back.x + 14.0, back.center_y()), 13.0, INTER, a(p.ink_soft, alpha * 0.85), TextAlign::Left, Vertical::Center);
             let mut y = back.y + back.height + 14.0;
             self.text(f, tracked(&format!("CHAPTER {}", ROMAN[i])), Point::new(x, y), 13.0, CINZEL, a(p.ink_accent, k), TextAlign::Left, Vertical::Top);
             y += 18.0 + 14.0;
@@ -737,7 +749,7 @@ impl Scene<'_> {
             // plate at a fixed place above the footer (not while a picker or the
             // controller test is open: then it would describe another view).
             let foot = BOOK.y + BOOK.height - 40.0;
-            if self.r.picker.is_none() && !self.r.test {
+            if self.r.picker.is_none() && !self.r.test && self.r.sub.is_none() {
                 let oy = foot - 70.0;
                 self.ornament(f, Point::new(x + 48.0, oy), k);
                 let built = rune.rows.iter().filter(|r| !matches!(r.bind, super::Bind::Todo(_))).count();
@@ -747,14 +759,41 @@ impl Scene<'_> {
                     (0, t) => ("Nothing here works yet".to_owned(), format!(" · {t} to come")),
                     (b, t) => (format!("{b} of {} settings work", b + t), format!(" · {t} still to come")),
                 };
+                // The Audio page credits the theme's music (its licence asks
+                // for the credit inside the app): what plays, and who made it.
+                let credit = &self.app.theme.theme.sounds.music_credit;
+                if i == super::AUDIO_PAGE && !credit.is_empty() {
+                    let playing = self.app.audio.engine.as_ref().and_then(|e| e.live.now_playing());
+                    let line = match playing {
+                        Some(t) if self.app.ctx.config.audio.music => format!("♪ “{t}” · {credit}"),
+                        _ => format!("♪ {credit}"),
+                    };
+                    self.text(f, line, Point::new(x, oy - 34.0), 14.0, INTER, a(p.ink_soft, k), TextAlign::Left, Vertical::Top);
+                }
                 self.text(f, head.clone(), Point::new(x, oy + 16.0), 16.0, INTER_MED, a(p.ink_soft, k), TextAlign::Left, Vertical::Top);
                 if !tail.is_empty() {
                     self.text(f, tail, Point::new(x + head.chars().count() as f32 * 16.0 * 0.48 + 4.0, oy + 16.0), 16.0, INTER_MED, a(p.ink_accent, k), TextAlign::Left, Vertical::Top);
                 }
             }
+            if let Some(sub) = self.r.sub.filter(|_| self.r.picker.is_none()) {
+                let oy = foot - 128.0;
+                self.ornament(f, Point::new(x + 48.0, oy), k);
+                self.put_text(f, Text {
+                    content: self.sub_about(sub),
+                    position: Point::new(x, oy + 14.0),
+                    max_width: LEFT_W - 88.0,
+                    color: a(p.ink_soft, k),
+                    size: Pixels(15.0),
+                    line_height: LineHeight::Relative(1.35),
+                    font: INTER_MED,
+                    align_x: TextAlign::Left,
+                    align_y: Vertical::Top,
+                    shaping: Shaping::Advanced,
+                });
+            }
             if self.r.picker.is_some() {
             self.ornament(f, Point::new(x + 48.0, foot - 70.0), k);
-            let what = self.r.picker.and_then(|(row, _)| RUNES[i].rows.get(row)).map_or("", |d| d.label);
+            let what = self.r.picker.and_then(|(row, _)| super::rows_of(i, self.r.sub).get(row)).map_or("", |d| d.label);
             self.text(f, format!("Choosing: {what}"), Point::new(x, foot - 54.0), 16.0, INTER_MED, a(p.ink_soft, k), TextAlign::Left, Vertical::Top);
         }
         self.text(f, format!("Page {} of {}", i + 1, RUNES.len()), Point::new(x, foot), 14.0, INTER, a(p.ink_soft, alpha * 0.85), TextAlign::Left, Vertical::Bottom);
@@ -764,6 +803,8 @@ impl Scene<'_> {
                 self.pad_test(f, k);
             } else if let Some((prow, at)) = self.r.picker {
                 self.picker(f, prow, at, k);
+            } else if let Some(sub) = self.r.sub {
+                self.sub_page(f, sub, k);
             } else {
                 for (n, def) in rune.rows.iter().enumerate() {
                     self.row(f, n, def, k, n + 1 == rune.rows.len());
@@ -774,13 +815,15 @@ impl Scene<'_> {
         let used = if self.r.test {
             7
         } else if let Some((prow, _)) = self.r.picker {
-            RUNES[i].rows.get(prow).map_or(0, |d| super::options(&self.app.ctx.config, &self.env, d.bind).len().min(Self::PICKER_ROWS))
+            super::rows_of(i, self.r.sub).get(prow).map_or(0, |d| super::options(&self.app.ctx.config, &self.env, d.bind).len().min(Self::PICKER_ROWS))
+        } else if self.r.sub.is_some() {
+            7
         } else {
             rune.rows.len()
         };
         let plate_y = BOOK.y + BOOK.height - 40.0 - 70.0;
         let bottom = if self.r.picker.is_some() { Self::option_rect(used.max(1) - 1).y + 56.0 } else { Self::row_rect(used.max(1) - 1).y + ROW_H };
-        if !self.r.test && bottom + 16.0 < plate_y {
+        if !self.r.test && self.r.sub.is_none() && bottom + 16.0 < plate_y {
             self.ornament(f, Point::new(Self::right_x() + Self::right_w() / 2.0, plate_y), k);
         }
             let note_k = match self.r.note_at {
@@ -793,7 +836,7 @@ impl Scene<'_> {
                 && pg == self.r.focus
             {
                 // "✓ Saved" under the label of the row that changed.
-                let rect = Self::row_rect(row);
+                let rect = Self::sub_row_rect(self.r.sub, row);
                 self.text(f, "✓ Saved", Point::new(rect.x, rect.y + rect.height - 4.0), 12.0, INTER_SEMI, a(p.control, k * note_k), TextAlign::Left, Vertical::Bottom);
             }
             if let Some(note) = self.r.note.as_ref().filter(|_| note_k > 0.0 && !saved) {
@@ -833,7 +876,7 @@ impl Scene<'_> {
 
     fn row(&self, f: &mut Frame, n: usize, def: &super::RowDef, k: f32, last: bool) {
         let p = self.pal;
-        let rect = Self::row_rect(n);
+        let rect = Self::sub_row_rect(self.r.sub, n);
         let focused = n == self.r.row && !self.r.rail;
         if focused {
             let tint = Rectangle::new(Point::new(rect.x - 14.0, rect.y + 4.0), Size::new(rect.width + 28.0, rect.height - 8.0));
@@ -885,11 +928,20 @@ impl Scene<'_> {
                 self.mesh_fill(f, &Path::circle(Point::new(kx, mid), 12.0), a(mix3(p.parchment, Color::WHITE, 0.6), k));
             }
             Shown::Slider { at, of, label } => {
+                // Equalizer rows step back while the equalizer is off.
+                let k = if matches!(def.bind, super::Bind::EqPreset | super::Bind::EqBand(_)) && !self.app.ctx.config.audio.eq { k * 0.5 } else { k };
                 let tx = right - 84.0 - 160.0;
                 let track = Rectangle::new(Point::new(tx, mid - 3.0), Size::new(160.0, 6.0));
                 self.mesh_fill(f, &Path::rounded_rectangle(track.position(), track.size(), 3.0.into()), a(p.rule, k));
                 let frac = if of > 1 { at as f32 / (of - 1) as f32 } else { 0.0 };
-                self.mesh_fill(f, &Path::rounded_rectangle(track.position(), Size::new(160.0 * frac, 6.0), 3.0.into()), a(p.control, k));
+                if matches!(def.bind, super::Bind::EqBand(_)) {
+                    // Gain: filled from 0 dB in the middle, with a centre mark.
+                    let (x0, x1) = if frac < 0.5 { (frac, 0.5) } else { (0.5, frac) };
+                    self.mesh_stroke(f, &Path::line(Point::new(tx + 80.0, mid - 8.0), Point::new(tx + 80.0, mid + 8.0)), Stroke::default().with_color(a(p.rule, k)).with_width(1.5));
+                    self.mesh_fill(f, &Path::rounded_rectangle(Point::new(tx + 160.0 * x0, mid - 3.0), Size::new(160.0 * (x1 - x0), 6.0), 3.0.into()), a(p.control, k));
+                } else {
+                    self.mesh_fill(f, &Path::rounded_rectangle(track.position(), Size::new(160.0 * frac, 6.0), 3.0.into()), a(p.control, k));
+                }
                 self.mesh_fill(f, &Path::circle(Point::new(tx + 160.0 * frac, mid), 8.0), a(p.control, k));
                 self.text(f, label, Point::new(right, mid), 15.0, INTER, a(p.ink_soft, k), TextAlign::Right, Vertical::Center);
             }
@@ -914,9 +966,9 @@ impl Scene<'_> {
 
     fn picker(&self, f: &mut Frame, prow: usize, at: usize, k: f32) {
         let p = self.pal;
-        let Some(def) = RUNES[self.r.focus].rows.get(prow) else { return };
+        let Some(def) = super::rows_of(self.r.focus, self.r.sub).get(prow) else { return };
         let opts = super::options(&self.app.ctx.config, &self.env, def.bind);
-        let now = super::current(&self.app.ctx.config, def.bind);
+        let now = super::current(&self.app.ctx.config, &self.env, def.bind);
         let x = Self::right_x();
         self.text(f, def.label, Point::new(x, BOOK.y + 32.0 + 18.0), 26.0, CINZEL, a(p.ink, k), TextAlign::Left, Vertical::Center);
         let start = Self::picker_window(at, opts.len());
@@ -931,6 +983,79 @@ impl Scene<'_> {
             self.text(f, mark, Point::new(rect.x + 6.0, rect.center_y()), 16.0, INTER, a(p.control, k), TextAlign::Left, Vertical::Center);
             self.text(f, clip(label, 48), Point::new(rect.x + 34.0, rect.center_y()), 21.0, CORMORANT, a(p.ink, k), TextAlign::Left, Vertical::Center);
         }
+    }
+
+    /// What a sub-page does, honestly (the left page, under the flavour).
+    fn sub_about(&self, sub: super::Sub) -> String {
+        let audio = &self.app.audio;
+        match sub {
+            super::Sub::Eq => {
+                let scope = match audio.kind() {
+                    hearth_audio::Kind::PipeWire => "Every program plays through it, games too, and it keeps working after Hearth closes.",
+                    hearth_audio::Kind::PulseAudio => "It shapes Hearth's own sounds. For games too, use PipeWire (Hearth's login session starts it).",
+                    _ => "It shapes Hearth's own sounds.",
+                };
+                match &audio.eq_problem {
+                    Some(p) => format!("{scope}\nNot working right now: {p}"),
+                    None => scope.to_owned(),
+                }
+            }
+            super::Sub::Mic => "The microphone for voice chat. Speak and watch the bar. On speakers, keep Hear yourself off: it echoes.".to_owned(),
+        }
+    }
+
+    /// Settings → Audio → Equalizer / Microphone: a title, the rows, and
+    /// for the microphone a live level bar.
+    fn sub_page(&self, f: &mut Frame, sub: super::Sub, k: f32) {
+        let p = self.pal;
+        let x0 = Self::right_x();
+        let w = Self::right_w();
+        self.text(f, sub.title(), Point::new(x0, BOOK.y + 32.0 + 18.0), 26.0, CINZEL, a(p.ink, k), TextAlign::Left, Vertical::Center);
+        if let Some(s) = &self.app.audio.status {
+            self.text(f, s.kind.label(), Point::new(x0 + w, BOOK.y + 32.0 + 18.0), 13.0, INTER_MED, a(p.ink_soft, k), TextAlign::Right, Vertical::Center);
+        }
+        let rows = super::sub_rows(sub);
+        for (n, def) in rows.iter().enumerate() {
+            self.row(f, n, def, k, n + 1 == rows.len());
+        }
+        if sub != super::Sub::Mic {
+            return;
+        }
+        let live = self.app.audio.engine.as_ref().map(|e| e.live.clone());
+        let top = Self::sub_row_rect(Some(sub), rows.len()).y + 22.0;
+        // Level in dB, -60..0 across the bar.
+        let level = live.as_ref().map_or(0.0, |l| l.level());
+        let frac = if level <= 0.001 { 0.0 } else { ((20.0 * level.log10() + 60.0) / 60.0).clamp(0.0, 1.0) };
+        let bar = Rectangle::new(Point::new(x0, top), Size::new(w, 16.0));
+        self.mesh_stroke(f, &Path::rounded_rectangle(bar.position(), bar.size(), 8.0.into()), Stroke::default().with_color(a(p.rule, k)).with_width(1.5));
+        if frac > 0.0 {
+            self.mesh_fill(f, &Path::rounded_rectangle(bar.position(), Size::new((w * frac).max(16.0), 16.0), 8.0.into()), a(p.control, k));
+        }
+        // Ticks every 12 dB.
+        for t in 1..5 {
+            let tx = x0 + w * t as f32 / 5.0;
+            self.mesh_stroke(f, &Path::line(Point::new(tx, top + 18.0), Point::new(tx, top + 23.0)), Stroke::default().with_color(a(p.rule, k)).with_width(1.0));
+        }
+        let (msg, good) = match live {
+            None => ("Sound is still starting.".to_owned(), false),
+            Some(l) if !l.mic_open() => (l.problem().unwrap_or_else(|| "Opening the microphone…".into()), false),
+            // Silence because the input is turned down, not broken.
+            Some(_) if self.app.audio.status.as_ref().is_some_and(|s| s.in_volume == Some(0) || s.in_muted) => ("Input volume is at 0 %: turn it up (right on Input volume) so you can be heard.".to_owned(), false),
+            Some(l) if l.heard() => ("✓ Your microphone works: Hearth hears you.".to_owned(), true),
+            Some(_) => ("Say something: the bar moves when Hearth hears you.".to_owned(), false),
+        };
+        self.put_text(f, Text {
+            content: msg,
+            position: Point::new(x0, top + 34.0),
+            max_width: w,
+            color: a(if good { p.control } else { p.ink_soft }, k),
+            size: Pixels(if good { 20.0 } else { 19.0 }),
+            line_height: LineHeight::Relative(1.3),
+            font: if good { CORMORANT } else { CORMORANT_IT },
+            align_x: TextAlign::Left,
+            align_y: Vertical::Top,
+            shaping: Shaping::Advanced,
+        });
     }
 
     /// Settings → Controllers → Test and calibrate: live sticks and
@@ -1031,7 +1156,10 @@ impl Scene<'_> {
         self.text(f, tracked("HEARTH"), Point::new(48.0, 42.0), 26.0, CINZEL, p.text, TextAlign::Left, Vertical::Center);
         let crumb = match self.r.view {
             View::Circle => "SETTINGS".to_owned(),
-            View::Book => format!("SETTINGS · {}", RUNES[self.r.focus].name.to_uppercase()),
+            View::Book => match self.r.sub {
+                Some(sub) => format!("SETTINGS · {} · {}", RUNES[self.r.focus].name.to_uppercase(), sub.title().to_uppercase()),
+                None => format!("SETTINGS · {}", RUNES[self.r.focus].name.to_uppercase()),
+            },
         };
         self.text(f, tracked(&crumb), Point::new(48.0 + 150.0, 43.0), 15.0, INTER, p.text_dim, TextAlign::Left, Vertical::Center);
         let clock = &self.con.clock;
@@ -1194,11 +1322,11 @@ impl Scene<'_> {
                     return Some(Hit::Rail(i));
                 }
                 if let Some((prow, at)) = self.r.picker {
-                    let n = RUNES[self.r.focus].rows.get(prow).map_or(0, |def| super::options(&self.app.ctx.config, &self.env, def.bind).len());
+                    let n = super::rows_of(self.r.focus, self.r.sub).get(prow).map_or(0, |def| super::options(&self.app.ctx.config, &self.env, def.bind).len());
                     let start = Self::picker_window(at, n);
                     return (0..Self::PICKER_ROWS.min(n.saturating_sub(start))).find(|&s| Self::option_rect(s).contains(d)).map(|s| Hit::Option(start + s));
                 }
-                (0..RUNES[self.r.focus].rows.len()).find(|&i| Self::row_rect(i).contains(d)).map(Hit::Row)
+                (0..super::rows_of(self.r.focus, self.r.sub).len()).find(|&i| Self::sub_row_rect(self.r.sub, i).contains(d)).map(Hit::Row)
             }
         }
     }

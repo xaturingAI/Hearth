@@ -46,3 +46,9 @@ rule = "#dcc2c6"
 control = "#c7547e"
 # Ink swatches: sakura, sumi black, young leaf, wisteria.
 inks = ["#b5416b", "#2d1d24", "#4f6b3a", "#7a4a8c"]
+
+[sounds]
+pack = "sounds"           # plucked strings and a wood block
+pack_name = "Petals"
+music = ["Peaceful-Evening/Peaceful-Evening.mp3"]
+music_credit = "Music by Eric Matyas · www.soundimage.org"

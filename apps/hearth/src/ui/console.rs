@@ -575,7 +575,37 @@ fn backdrop_for(app: &App, g: &GameRow) -> Option<PathBuf> {
     }
 }
 
+/// Every console message, then Hearth's sound in step with what changed
+/// (music pauses for games, a new theme's sounds, the Audio page's reads).
 pub fn update(app: &mut App, m: Msg) -> Task<Message> {
+    let t = update_inner(app, m);
+    let mut tasks = vec![t, super::audio::sync(app)];
+    // The Audio page shows the sound server live (read every few seconds).
+    let on_audio = app.console.as_ref().is_some_and(|c| c.focus == Focus::Settings && c.runes.as_ref().is_some_and(|r| r.view == runes::View::Book && r.focus == runes::AUDIO_PAGE));
+    if on_audio {
+        tasks.push(super::audio::refresh_if_stale(app));
+    }
+    Task::batch(tasks)
+}
+
+/// A note on the Settings page (why a sound change did not happen).
+pub fn runes_note(app: &mut App, why: String) {
+    runes::note(app, why);
+}
+
+/// The interface sound for a controller / keyboard action.
+fn sound_for(a: Action) -> hearth_audio::Sfx {
+    use hearth_audio::Sfx;
+    match a {
+        Action::Up | Action::Down | Action::Left | Action::Right => Sfx::Move,
+        Action::Confirm | Action::Library | Action::Manage => Sfx::Select,
+        Action::Back => Sfx::Back,
+        Action::PageLeft | Action::PageRight => Sfx::Page,
+        Action::Menu | Action::Settings => Sfx::Open,
+    }
+}
+
+fn update_inner(app: &mut App, m: Msg) -> Task<Message> {
     // The on-screen keyboard takes typed text; arrows still move on it.
     if let Msg::Key(keyboard::Event::KeyPressed { key, text, .. }) = &m
         && let Some(o) = app.console.as_mut().and_then(|c| c.osk.as_mut())
@@ -922,6 +952,7 @@ fn act_library(app: &mut App, i: usize, a: Action) -> Task<Message> {
 }
 
 fn act(app: &mut App, a: Action) -> Task<Message> {
+    super::audio::play(app, sound_for(a));
     // A FOMOD installer waiting for choices takes the controller.
     if !app.fomod.is_empty() {
         return super::fomod::act(app, a);

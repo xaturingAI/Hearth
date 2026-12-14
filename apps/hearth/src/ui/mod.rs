@@ -2,6 +2,7 @@
 //! filters, game page, add entry) and Accounts (Steam sign-in, Phase 2).
 
 mod add;
+pub mod audio;
 pub mod console;
 mod downloads;
 mod game;
@@ -155,6 +156,8 @@ pub struct App {
     /// Console theme (last good one) and why the newest edit was refused.
     theme: hearth_theme::Loaded,
     theme_error: Option<String>,
+    /// Hearth's sound: the engine (console mode) and the sound server's state.
+    pub(crate) audio: audio::Audio,
     /// Wine tools page state while it is open.
     tricks: Option<tricks::Tricks>,
     /// Nexus Mods account and mod downloads.
@@ -221,6 +224,8 @@ pub enum Message {
     InstallsRefreshed(Result<bool, String>),
     /// A file in the theme folder changed (hot reload).
     ThemeChanged,
+    /// Hearth's sound (`audio.rs`).
+    Audio(audio::Msg),
     ThemeLoaded(Result<Box<hearth_theme::Loaded>, String>),
     /// Every 30 s: restart the hidden Steam client if it is gone.
     SteamKeepAlive,
@@ -292,6 +297,7 @@ impl App {
             mounts: Vec::new(),
             theme: hearth_theme::Loaded::builtin(),
             theme_error: None,
+            audio: Default::default(),
             tricks: None,
             fomod: Vec::new(),
             mods: None,
@@ -774,6 +780,7 @@ impl App {
                     Message::InstallsRefreshed,
                 );
             }
+            Message::Audio(m) => return audio::update(self, m),
             Message::ThemeChanged => {
                 // Editors save in several steps; read once things settle.
                 let (data, name) = (self.ctx.paths.data_dir.clone(), self.ctx.config.console.theme.clone());
@@ -800,6 +807,7 @@ impl App {
                     }
                 }
                 console::refresh(self);
+                return audio::theme_changed(self);
             }
             Message::InstallsRefreshed(r) => match r {
                 Ok(true) => {
@@ -897,6 +905,12 @@ impl App {
                         }
                         r.test = test;
                         hearth_input::report_axes(test);
+                        // :eq / :mic: the Audio page's sub-pages.
+                        if p.split(':').any(|x| x == "eq") {
+                            r.sub = Some(console::runes::Sub::Eq);
+                        } else if p.split(':').any(|x| x == "mic") {
+                            r.sub = Some(console::runes::Sub::Mic);
+                        }
                         if p.split(':').any(|x| x == "saved") {
                             r.note = Some("Saved".into());
                             r.note_at = Some(std::time::Instant::now() + std::time::Duration::from_secs(10));

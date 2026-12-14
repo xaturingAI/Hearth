@@ -47,3 +47,9 @@ rule = "#b2c3ca"
 control = "#3a8794"
 # Ink swatches on the Rice page: glacier teal, night, fjord blue, aurora violet.
 inks = ["#2c6c78", "#16222b", "#355c8a", "#5d4a8c"]
+
+[sounds]
+pack = "sounds"           # glassy bells and ice
+pack_name = "Frost"
+music = ["Ice-Road-Sunrise/Ice-Road-Sunrise.mp3", "Ice-Road-Sunrise/Blue-Ridge.mp3"]
+music_credit = "Music by Eric Matyas · www.soundimage.org"

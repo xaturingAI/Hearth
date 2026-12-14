@@ -325,7 +325,8 @@ fn lua_quote(s: &str) -> String {
 }
 
 /// The script Hyprland starts: the session's environment for D-Bus
-/// services, sound, then Hearth's console. When Hearth ends (log out,
+/// services, then Hearth's console (which starts the sound server:
+/// PipeWire first, see `hearth_audio::server::ensure_running`). When Hearth ends (log out,
 /// switch, or a crash) Hyprland is told to exit, so the session never
 /// stays on a black screen.
 pub fn start_script(hearth: &Path) -> String {
@@ -334,7 +335,6 @@ pub fn start_script(hearth: &Path) -> String {
          # Hearth's login session inside Hyprland. Written by `hearth session run` at\n\
          # every login; edits are lost.\n\
          command -v dbus-update-activation-environment >/dev/null && dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE\n\
-         command -v pulseaudio >/dev/null && pulseaudio --start\n\
          {} --console\n\
          status=$?\n\
          echo \"hearth session: Hearth ended ($status), closing Hyprland\" >&2\n\
@@ -718,7 +718,7 @@ mod tests {
         let (run, exit) = (s.find("--console").unwrap(), s.find("hl.dsp.exit()").unwrap());
         assert!(run < exit);
         assert!(!s.contains("set -e"));
-        assert!(s.contains("pulseaudio --start"));
+        assert!(!s.contains("pulseaudio"), "Hearth starts the sound server itself (PipeWire first)");
         let c = hyprland_config(Path::new("/run/hs/start.sh"), Screens::Mirror, "HDMI-A-1");
         assert!(c.contains("local screens = \"mirror\""));
         assert!(c.contains("local main_name = \"HDMI-A-1\""));

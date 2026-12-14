@@ -7,6 +7,7 @@ members = [
     "crates/hearth-runners",
     "crates/hearth-art",
     "crates/hearth-input",
+    "crates/hearth-audio",
     "crates/hearth-theme",
     "crates/hearth-mods",
     "crates/hearth-steamclient",

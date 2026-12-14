@@ -3,8 +3,9 @@
 //! the file and watches the folder; the UI turns the values into widgets.
 //! It does not depend on iced: colours are plain [`Rgba`].
 //!
-//! Sounds, fonts, shaders and per-game overrides from §9 are not in the
-//! schema yet; they are added with the features that use them.
+//! Sounds (`[sounds]`: an interface sound pack and music) are in the
+//! schema; fonts, shaders and per-game overrides from §9 are added with the
+//! features that use them.
 
 use serde::{Deserialize, Deserializer};
 use std::path::{Path, PathBuf};
@@ -60,6 +61,79 @@ pub struct Theme {
     pub console: Console,
     pub typography: Typography,
     pub runes: Runes,
+    pub sounds: Sounds,
+}
+
+/// The theme's sound (Settings → Audio): interface sounds and music.
+/// Paths are inside the theme folder; a file the folder lacks comes from
+/// the built-in theme (so a theme without `[sounds]` sounds like Hearth).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sounds {
+    /// Folder of interface sounds: `move`, `select`, `back`, `toggle`,
+    /// `page`, `open`, `close`, `error` (each `.wav`, `.ogg` or `.mp3`).
+    pub pack: String,
+    /// The pack's name in Settings → Audio → Sound pack.
+    pub pack_name: String,
+    /// Background music, played in this order and looped.
+    pub music: Vec<String>,
+    /// Who made the music (shown with it).
+    pub music_credit: String,
+}
+
+/// Interface sound names (files in a sound pack).
+pub const SOUND_NAMES: [&str; 8] = ["move", "select", "back", "toggle", "page", "open", "close", "error"];
+
+/// Files of the built-in theme (relative path, bytes): its sound pack and
+/// music, so the default sounds right without an installed folder.
+pub const BUILTIN_FILES: [(&str, &[u8]); 9] = [
+    ("sounds/move.wav", include_bytes!("../../../themes/default/sounds/move.wav")),
+    ("sounds/select.wav", include_bytes!("../../../themes/default/sounds/select.wav")),
+    ("sounds/back.wav", include_bytes!("../../../themes/default/sounds/back.wav")),
+    ("sounds/toggle.wav", include_bytes!("../../../themes/default/sounds/toggle.wav")),
+    ("sounds/page.wav", include_bytes!("../../../themes/default/sounds/page.wav")),
+    ("sounds/open.wav", include_bytes!("../../../themes/default/sounds/open.wav")),
+    ("sounds/close.wav", include_bytes!("../../../themes/default/sounds/close.wav")),
+    ("sounds/error.wav", include_bytes!("../../../themes/default/sounds/error.wav")),
+    ("Morning-Light/Morning-Light.mp3", include_bytes!("../../../themes/default/Morning-Light/Morning-Light.mp3")),
+];
+
+/// A built-in theme file by its path inside the theme folder.
+pub fn builtin_file(rel: &str) -> Option<&'static [u8]> {
+    BUILTIN_FILES.iter().find(|f| f.0 == rel).map(|f| f.1)
+}
+
+/// Where a theme file comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ThemeFile {
+    Path(PathBuf),
+    /// Built in: (path inside the theme, bytes).
+    Builtin(&'static str, &'static [u8]),
+}
+
+/// A sound or music file of a theme: in its folder, else built in.
+pub fn theme_file(dir: Option<&Path>, rel: &str) -> Option<ThemeFile> {
+    if !inside(rel) {
+        return None;
+    }
+    if let Some(d) = dir {
+        let p = d.join(rel);
+        if p.is_file() {
+            return Some(ThemeFile::Path(p));
+        }
+    }
+    BUILTIN_FILES.iter().find(|f| f.0 == rel).map(|f| ThemeFile::Builtin(f.0, f.1))
+}
+
+/// One interface sound of a pack folder (`.wav`, `.ogg` or `.mp3`).
+pub fn sound_file(dir: Option<&Path>, pack: &str, name: &str) -> Option<ThemeFile> {
+    ["wav", "ogg", "mp3"].iter().find_map(|ext| theme_file(dir, &format!("{}/{name}.{ext}", pack.trim_end_matches('/'))))
+}
+
+/// A relative path that stays inside the theme folder.
+fn inside(rel: &str) -> bool {
+    let p = Path::new(rel);
+    !rel.is_empty() && !p.is_absolute() && !p.components().any(|x| x == std::path::Component::ParentDir)
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -350,6 +424,19 @@ pub fn validate(t: &Theme, dir: Option<&Path>) -> Vec<String> {
     if t.runes.glyph_set != "default" {
         out.push(format!("runes.glyph_set = {:?}: only \"default\" exists so far", t.runes.glyph_set));
     }
+    let snd = &t.sounds;
+    if !inside(&snd.pack) {
+        out.push(format!("sounds.pack = {:?} must be a folder inside the theme", snd.pack));
+    }
+    for m in &snd.music {
+        if !inside(m) {
+            out.push(format!("sounds.music: {m:?} must be a path inside the theme folder"));
+        } else if !["mp3", "ogg", "wav"].iter().any(|e| m.to_ascii_lowercase().ends_with(&format!(".{e}"))) {
+            out.push(format!("sounds.music: {m:?} is not .mp3, .ogg or .wav"));
+        } else if theme_file(dir, m).is_none() && dir.is_some() {
+            out.push(format!("sounds.music: {m} not found in the theme folder"));
+        }
+    }
     if c.layout == Layout::CrossMenu {
         out.push("console.layout = \"cross_menu\" is not built yet; use \"home_tiles\"".into());
     }
@@ -416,6 +503,34 @@ mod tests {
         assert_eq!(t.runes.particle, Particle::Petals);
         assert_eq!(t.runes.page.inks[0], t.runes.page.ink_accent);
         assert!(validate(&t, None).is_empty(), "{:?}", validate(&t, None));
+    }
+
+    /// Every theme names a sound pack and music that exist; the built-in
+    /// theme's files are inside Hearth.
+    #[test]
+    fn theme_sounds_resolve() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../themes");
+        for (name, pack) in [("default", "Embers"), ("winter-ice", "Frost"), ("cherry-blossom", "Petals")] {
+            let dir = root.join(name);
+            let t = parse(&std::fs::read_to_string(dir.join(FILE)).unwrap()).unwrap();
+            assert_eq!(t.sounds.pack_name, pack);
+            assert!(validate(&t, Some(&dir)).is_empty(), "{name}: {:?}", validate(&t, Some(&dir)));
+            for s in SOUND_NAMES {
+                assert!(matches!(sound_file(Some(&dir), &t.sounds.pack, s), Some(ThemeFile::Path(_))), "{name}: {s}");
+            }
+            assert!(!t.sounds.music.is_empty());
+        }
+        let b = Loaded::builtin();
+        for s in SOUND_NAMES {
+            assert!(matches!(sound_file(None, &b.theme.sounds.pack, s), Some(ThemeFile::Builtin(..))), "built-in {s}");
+        }
+        assert!(matches!(theme_file(None, &b.theme.sounds.music[0]), Some(ThemeFile::Builtin(..))));
+        // A theme without its own music folder falls back to the built-in
+        // track; a path that leaves the folder is refused.
+        assert!(theme_file(Some(&root.join("winter-ice")), "Morning-Light/Morning-Light.mp3").is_some());
+        assert!(theme_file(None, "../secret.mp3").is_none());
+        let bad = parse("[sounds]\nmusic = [\"../x.mp3\", \"tune.flac\"]").unwrap();
+        assert_eq!(validate(&bad, None).len(), 2);
     }
 
     #[test]

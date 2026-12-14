@@ -87,6 +87,34 @@ pub enum Bind {
     ReturnToDesktop,
     /// Action: quit Hearth (asks first).
     Quit,
+    /// Live: the sound server's default output (picker).
+    AudioOutput,
+    /// Live: the default output's volume (A mutes).
+    Volume,
+    /// `[audio] ui_sounds`.
+    UiSounds,
+    /// `[audio] sound_pack` (picker; plays each pack while choosing).
+    SoundPack,
+    /// `[audio] music`.
+    Music,
+    /// Opens the equalizer page (shows `[audio] eq` and its preset).
+    Equalizer,
+    /// Opens the microphone test (shows the default input).
+    Microphone,
+    /// `[audio] eq` (equalizer page).
+    EqOn,
+    /// `[audio] eq_gains` set from a preset (equalizer page).
+    EqPreset,
+    /// `[audio] eq_gains[n]` (equalizer page).
+    EqBand(u8),
+    /// Live: the default input (microphone page, picker).
+    MicInput,
+    /// Live: the default input's volume.
+    MicVolume,
+    /// Live: hear the microphone (microphone page; not saved).
+    MicMonitor,
+    /// Action: a chime left, then right.
+    SpeakerTest,
     /// Not built yet: shown as `TODO(settings): <key>`.
     Todo(&'static str),
 }
@@ -139,11 +167,13 @@ pub const RUNES: [Rune; 10] = [
         flavor: "The crackle of the fire and the click of each rune. Turn the hearth up, or let it burn quietly.",
         path: "M12 6 V34 M12 12 L28 6 M12 20 L28 14 M28 6 V26",
         rows: &[
-            r("Output device", Value, Todo("audio.output")),
-            r("Interface sounds", Toggle, Todo("audio.ui_sounds")),
-            r("Sound pack", Value, Todo("audio.sound_pack")),
-            r("Background music", Toggle, Todo("audio.music")),
-            r("Master volume", Slider, Todo("audio.volume")),
+            r("Output device", Value, AudioOutput),
+            r("Interface sounds", Toggle, UiSounds),
+            r("Sound pack", Value, SoundPack),
+            r("Background music", Toggle, Music),
+            r("Master volume", Slider, Volume),
+            r("Equalizer", Value, Equalizer),
+            r("Microphone", Value, Microphone),
         ],
     },
     Rune {
@@ -252,6 +282,65 @@ pub const RUNES: [Rune; 10] = [
     },
 ];
 
+/// The Audio rune's place in `RUNES`.
+pub const AUDIO_PAGE: usize = 1;
+
+/// A page inside a rune's page (Audio → Equalizer, Audio → Microphone).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Sub {
+    Eq,
+    Mic,
+}
+
+impl Sub {
+    pub fn title(self) -> &'static str {
+        match self {
+            Sub::Eq => "Equalizer",
+            Sub::Mic => "Microphone",
+        }
+    }
+
+    /// The row of the rune's page that opens it (focus returns there).
+    pub fn opener(self) -> Bind {
+        match self {
+            Sub::Eq => Equalizer,
+            Sub::Mic => Microphone,
+        }
+    }
+}
+
+use hearth_audio::eq::BANDS;
+
+pub const EQ_ROWS: [RowDef; 7] = [
+    r("Equalizer", Toggle, EqOn),
+    r("Preset", Slider, EqPreset),
+    r(BANDS[0].1, Slider, EqBand(0)),
+    r(BANDS[1].1, Slider, EqBand(1)),
+    r(BANDS[2].1, Slider, EqBand(2)),
+    r(BANDS[3].1, Slider, EqBand(3)),
+    r(BANDS[4].1, Slider, EqBand(4)),
+];
+
+pub const MIC_ROWS: [RowDef; 4] = [r("Microphone", Value, MicInput), r("Input volume", Slider, MicVolume), r("Hear yourself", Toggle, MicMonitor), r("Test speakers", Value, SpeakerTest)];
+
+pub fn sub_rows(sub: Sub) -> &'static [RowDef] {
+    match sub {
+        Sub::Eq => &EQ_ROWS,
+        Sub::Mic => &MIC_ROWS,
+    }
+}
+
+/// The rows on the right page now: a sub-page's, else the rune's.
+pub fn rows_of(page: usize, sub: Option<Sub>) -> &'static [RowDef] {
+    match sub {
+        Some(s) => sub_rows(s),
+        None => RUNES[page.min(RUNES.len() - 1)].rows,
+    }
+}
+
+/// Volume steps on the sliders (percent).
+const VOLUME_STEP: u8 = 5;
+
 /// The ink colours offered on the Rice page.
 pub const INKS: [&str; 4] = ["#8a4316", "#2b1f15", "#2f5d57", "#5b2a4a"];
 
@@ -298,6 +387,14 @@ pub struct Env {
     /// The theme's ink swatches (hex); empty: the spec's warm four.
     pub theme_inks: Vec<String>,
     pub desktop: Option<String>,
+    /// The sound server as last read (None: not read yet).
+    pub audio: Option<hearth_audio::Status>,
+    /// Sound packs offered: (label, `[audio] sound_pack` value).
+    pub packs: Vec<(String, String)>,
+    /// The theme's own sound pack's name.
+    pub theme_pack: String,
+    /// The microphone test plays you back.
+    pub mic_monitor: bool,
 }
 
 /// What a row shows.
@@ -332,6 +429,10 @@ pub enum Effect {
     AskQuit,
     /// Leave for the desktop (asks first).
     AskDesktop,
+    /// Save, then bring Hearth's sound in step (pack, music, equalizer).
+    SaveAudio,
+    /// Tell the sound server (live; nothing is saved by Hearth).
+    Audio(super::super::audio::Do),
     None,
 }
 
@@ -431,7 +532,78 @@ pub fn shown(cfg: &Config, env: &Env, b: Bind) -> Shown {
             (_, false) => "Desktop window".into(),
         }),
         Quit => Shown::Action(if env.in_session { "Log out".into() } else { "Quit".into() }),
+        AudioOutput => match &env.audio {
+            None => Shown::Info("Listening…".into()),
+            Some(s) if s.outputs.is_empty() => Shown::Info(no_sound(s)),
+            Some(s) => Shown::Value(s.output_device().map_or("Choose one".into(), |d| d.label())),
+        },
+        Volume => volume_slider(env.audio.as_ref().and_then(|s| s.volume), env.audio.as_ref().is_some_and(|s| s.muted)),
+        UiSounds => Shown::Toggle(cfg.audio.ui_sounds),
+        SoundPack => Shown::Value(pack_label(cfg, env)),
+        Music => Shown::Toggle(cfg.audio.music),
+        Equalizer => Shown::Value(if cfg.audio.eq { hearth_audio::eq::preset_label(hearth_audio::eq::preset_of(&cfg.audio.eq_gains)).into() } else { "Off".into() }),
+        Microphone => match &env.audio {
+            None => Shown::Value("Test".into()),
+            Some(s) => Shown::Value(s.input_device().map_or_else(|| if s.inputs.is_empty() { "None found".into() } else { "Choose one".into() }, |d| d.label())),
+        },
+        EqOn => Shown::Toggle(cfg.audio.eq),
+        EqPreset => {
+            let key = hearth_audio::eq::preset_of(&cfg.audio.eq_gains);
+            let at = hearth_audio::eq::PRESETS.iter().position(|p| p.0 == key).unwrap_or(0);
+            Shown::Slider { at, of: hearth_audio::eq::PRESETS.len(), label: hearth_audio::eq::preset_label(key).into() }
+        }
+        EqBand(i) => {
+            let g = cfg.audio.eq_gains.get(i as usize).copied().unwrap_or(0).clamp(-hearth_audio::eq::MAX_DB, hearth_audio::eq::MAX_DB);
+            Shown::Slider { at: (g + hearth_audio::eq::MAX_DB) as usize, of: 2 * hearth_audio::eq::MAX_DB as usize + 1, label: db_label(g) }
+        }
+        MicInput => match &env.audio {
+            None => Shown::Info("Listening…".into()),
+            Some(s) if s.inputs.is_empty() => Shown::Info("No microphone found".into()),
+            Some(s) => Shown::Value(s.input_device().map_or("Choose one".into(), |d| d.label())),
+        },
+        MicVolume => volume_slider(env.audio.as_ref().and_then(|s| s.in_volume), env.audio.as_ref().is_some_and(|s| s.in_muted)),
+        MicMonitor => Shown::Toggle(env.mic_monitor),
+        SpeakerTest => Shown::Action("Play".into()),
         Todo(k) => Shown::Todo(k),
+    }
+}
+
+/// Why there is nothing to choose.
+fn no_sound(s: &hearth_audio::Status) -> String {
+    match s.kind {
+        hearth_audio::Kind::None => "No sound devices".into(),
+        _ => "No outputs found".into(),
+    }
+}
+
+fn volume_slider(v: Option<u8>, muted: bool) -> Shown {
+    let of = 100 / VOLUME_STEP as usize + 1;
+    match v {
+        None => Shown::Slider { at: 0, of, label: "—".into() },
+        Some(v) => {
+            let v = v.min(100);
+            Shown::Slider { at: ((v + VOLUME_STEP / 2) / VOLUME_STEP) as usize, of, label: if muted { "Muted".into() } else { format!("{v} %") } }
+        }
+    }
+}
+
+fn db_label(g: i8) -> String {
+    match g {
+        0 => "0 dB".into(),
+        g if g > 0 => format!("+{g} dB"),
+        g => format!("−{} dB", -g),
+    }
+}
+
+/// The sound pack in use, by name.
+fn pack_label(cfg: &Config, env: &Env) -> String {
+    if let Some(p) = env.packs.iter().find(|p| p.1 == cfg.audio.sound_pack) {
+        return p.0.clone();
+    }
+    match cfg.audio.sound_pack.as_str() {
+        "" if env.theme_pack.is_empty() => "The theme's own".into(),
+        "" => format!("The theme's own · {}", env.theme_pack),
+        other => other.to_owned(),
     }
 }
 
@@ -473,12 +645,24 @@ pub fn options(cfg: &Config, env: &Env, b: Bind) -> Vec<(String, String)> {
             names.into_iter().map(|n| (n.clone(), n)).collect()
         }
         Compositor => COMPOSITORS.iter().map(|(k, l)| (l.to_string(), k.to_string())).collect(),
+        AudioOutput => env.audio.as_ref().map(|s| s.outputs.iter().map(|d| (d.label(), d.id.clone())).collect()).unwrap_or_default(),
+        MicInput => env.audio.as_ref().map(|s| s.inputs.iter().map(|d| (d.label(), d.id.clone())).collect()).unwrap_or_default(),
+        SoundPack => {
+            let mut v = env.packs.clone();
+            if v.is_empty() {
+                v.push(("The theme's own".into(), String::new()));
+            }
+            if !cfg.audio.sound_pack.is_empty() && !v.iter().any(|p| p.1 == cfg.audio.sound_pack) {
+                v.push((cfg.audio.sound_pack.clone(), cfg.audio.sound_pack.clone()));
+            }
+            v
+        }
         _ => Vec::new(),
     }
 }
 
 /// The value a picker row holds now (to mark it).
-pub fn current(cfg: &Config, b: Bind) -> String {
+pub fn current(cfg: &Config, env: &Env, b: Bind) -> String {
     match b {
         Screens => crate::session::Screens::parse(&cfg.console.screens).config().to_owned(),
         MainScreen => cfg.console.main_screen.clone(),
@@ -486,6 +670,9 @@ pub fn current(cfg: &Config, b: Bind) -> String {
         DefaultRunner => cfg.runners.default.as_ref().map(|p| p.display().to_string()).unwrap_or_default(),
         Backdrop => cfg.console.theme.clone(),
         Compositor => cfg.console.compositor.clone(),
+        SoundPack => cfg.audio.sound_pack.clone(),
+        AudioOutput => env.audio.as_ref().and_then(|s| s.output.clone()).unwrap_or_default(),
+        MicInput => env.audio.as_ref().and_then(|s| s.input.clone()).unwrap_or_default(),
         _ => String::new(),
     }
 }
@@ -520,6 +707,20 @@ pub fn set(cfg: &mut Config, env: &Env, b: Bind, value: &str) -> Effect {
                 return Effect::None;
             }
             cfg.console.compositor = value.to_owned();
+        }
+        SoundPack => {
+            if !options(cfg, env, b).iter().any(|o| o.1 == value) {
+                return Effect::None;
+            }
+            cfg.audio.sound_pack = value.to_owned();
+            return Effect::SaveAudio;
+        }
+        AudioOutput | MicInput => {
+            let list = env.audio.as_ref().map(|s| if b == AudioOutput { &s.outputs } else { &s.inputs });
+            if !list.is_some_and(|l| l.iter().any(|d| d.id == value)) {
+                return Effect::None;
+            }
+            return Effect::Audio(if b == AudioOutput { super::super::audio::Do::Output(value.into()) } else { super::super::audio::Do::Input(value.into()) });
         }
         _ => return Effect::None,
     }
@@ -591,6 +792,72 @@ pub fn adjust(cfg: &mut Config, env: &Env, b: Bind, dir: i32) -> Option<Effect> 
                 d => (at + d).rem_euclid(n),
             };
             cfg.runes.ink = offered[next as usize].clone();
+        }
+        UiSounds | Music | EqOn => {
+            let v = match b {
+                UiSounds => &mut cfg.audio.ui_sounds,
+                Music => &mut cfg.audio.music,
+                _ => &mut cfg.audio.eq,
+            };
+            let want = if dir == 0 { !*v } else { dir > 0 };
+            if want == *v {
+                return Some(Effect::None);
+            }
+            *v = want;
+            return Some(Effect::SaveAudio);
+        }
+        EqPreset => {
+            use hearth_audio::eq::{PRESETS, preset_of};
+            // The named presets (not "your own", which is where bands lead).
+            let named = PRESETS.len() as i32 - 1;
+            let at = PRESETS.iter().position(|p| p.0 == preset_of(&cfg.audio.eq_gains)).map_or(-1, |i| i as i32);
+            let next = match (dir, at) {
+                (_, a) if a >= named => if dir < 0 { named - 1 } else { 0 },
+                (0, a) => (a + 1) % named,
+                (d, a) => (a + d).clamp(0, named - 1),
+            };
+            let gains = PRESETS[next as usize].2;
+            if gains == cfg.audio.eq_gains && cfg.audio.eq {
+                return Some(Effect::None);
+            }
+            cfg.audio.eq_gains = gains;
+            // Choosing a sound means hearing it.
+            cfg.audio.eq = true;
+            return Some(Effect::SaveAudio);
+        }
+        EqBand(i) => {
+            let max = hearth_audio::eq::MAX_DB;
+            let Some(g) = cfg.audio.eq_gains.get_mut(i as usize) else { return Some(Effect::None) };
+            // A: back to 0 dB.
+            let want = if dir == 0 { 0 } else { (*g as i32 + dir).clamp(-(max as i32), max as i32) as i8 };
+            if want == *g && cfg.audio.eq {
+                return Some(Effect::None);
+            }
+            *g = want;
+            cfg.audio.eq = true;
+            return Some(Effect::SaveAudio);
+        }
+        Volume | MicVolume => {
+            use super::super::audio::Do;
+            let s = env.audio.as_ref()?;
+            let (v, muted) = if b == Volume { (s.volume?, s.muted) } else { (s.in_volume?, s.in_muted) };
+            if dir == 0 {
+                // A: mute or unmute the output (the input has no mute here).
+                return Some(if b == Volume { Effect::Audio(Do::Mute(!muted)) } else { Effect::None });
+            }
+            let step = VOLUME_STEP as i32;
+            let next = ((v as i32 + step / 2) / step * step + dir * step).clamp(0, 100) as u8;
+            if next == v {
+                return Some(Effect::None);
+            }
+            return Some(Effect::Audio(if b == Volume { Do::Volume(next) } else { Do::InputVolume(next) }));
+        }
+        MicMonitor => {
+            let want = if dir == 0 { !env.mic_monitor } else { dir > 0 };
+            if want == env.mic_monitor {
+                return Some(Effect::None);
+            }
+            return Some(Effect::Audio(super::super::audio::Do::Monitor(want)));
         }
         _ => return None,
     }
@@ -691,6 +958,8 @@ pub struct Runes {
     pub note: Option<String>,
     /// The live controller test is open on the Controllers page.
     pub test: bool,
+    /// A page inside the page is open (Audio → Equalizer / Microphone).
+    pub sub: Option<Sub>,
     /// A row was just pressed: (page, row, when) — a short flash.
     pub pressed: Option<(usize, usize, Instant)>,
     /// When a row's value last changed: (page, row, when) — toggles slide.
@@ -721,6 +990,7 @@ impl Runes {
             trans: Some((Trans::Close, Instant::now())),
             note: None,
             test: false,
+            sub: None,
             pressed: None,
             changed: None,
             note_at: None,
@@ -805,6 +1075,10 @@ pub fn env(app: &App) -> Env {
         theme_ink: t.page.ink_accent.hex(),
         theme_inks: t.page.inks.iter().map(|c| c.hex()).collect(),
         desktop,
+        audio: app.audio.status.clone(),
+        packs: app.audio.packs.clone(),
+        theme_pack: app.theme.theme.sounds.pack_name.clone(),
+        mic_monitor: app.audio.monitor,
     }
 }
 
@@ -829,6 +1103,7 @@ pub fn animating(app: &App, r: &Runes) -> bool {
         || recent(r.changed.map(|c| c.2), SLIDE_MS)
         || recent(r.note_at, SAVED_MS + 400)
         || recent(r.moved, POP_MS)
+        || r.sub == Some(Sub::Mic)
 }
 
 /// The focus pop on the circle.
@@ -857,10 +1132,51 @@ pub fn open(app: &mut App) -> Task<Message> {
     Task::none()
 }
 
-/// Leaves the controller test (stops the stick reports).
+/// Leaves the controller test (stops the stick reports) and a sub-page
+/// (the microphone test stops listening).
 fn end_test(app: &mut App) {
     hearth_input::report_axes(false);
+    close_sub(app);
     with(app, |r| r.test = false);
+}
+
+/// Opens a sub-page of the Audio page.
+fn open_sub(app: &mut App, sub: Sub) -> Task<Message> {
+    with(app, |r| {
+        r.sub = Some(sub);
+        r.row = 0;
+        r.picker = None;
+        r.note = None;
+        r.trans = Some((Trans::Turn, Instant::now()));
+        r.turn_dir = 1;
+    });
+    if sub == Sub::Mic {
+        super::super::audio::mic_test(app, true);
+    }
+    super::super::audio::refresh(app)
+}
+
+/// Back from a sub-page to the row that opened it.
+fn close_sub(app: &mut App) {
+    let Some(sub) = app.console.as_ref().and_then(|c| c.runes.as_ref()).and_then(|r| r.sub) else { return };
+    if sub == Sub::Mic {
+        super::super::audio::mic_test(app, false);
+    }
+    with(app, |r| {
+        r.sub = None;
+        r.picker = None;
+        r.row = RUNES[r.focus].rows.iter().position(|d| d.bind == sub.opener()).unwrap_or(0);
+        r.turn_dir = -1;
+        r.trans = Some((Trans::Turn, Instant::now()));
+    });
+}
+
+/// A note under the rows (why a change did not happen).
+pub fn note(app: &mut App, why: String) {
+    with(app, |r| {
+        r.note = Some(why);
+        r.note_at = None;
+    });
 }
 
 fn close(app: &mut App) {
@@ -890,6 +1206,15 @@ fn apply(app: &mut App, e: Effect) -> Task<Message> {
             let note = saved(app);
             mark_changed(app, note);
             Task::none()
+        }
+        Effect::SaveAudio => {
+            let note = saved(app);
+            mark_changed(app, note);
+            super::super::audio::sync(app)
+        }
+        Effect::Audio(d) => {
+            with(app, |r| r.changed = Some((r.focus, r.row, Instant::now())));
+            super::super::audio::run(app, d)
         }
         Effect::Controllers => {
             // saved() also hands the calibration to the input thread.
@@ -1038,7 +1363,8 @@ fn turn_to(app: &mut App, page: usize) {
 fn activate(app: &mut App, row: usize) -> Task<Message> {
     let Some(page) = app.console.as_ref().and_then(|c| c.runes.as_ref()).map(|r| r.focus) else { return Task::none() };
     with(app, |r| r.pressed = Some((page, row, Instant::now())));
-    let Some(def) = RUNES[page].rows.get(row).copied() else { return Task::none() };
+    let sub = app.console.as_ref().and_then(|c| c.runes.as_ref()).and_then(|r| r.sub);
+    let Some(def) = rows_of(page, sub).get(row).copied() else { return Task::none() };
     let env = env(app);
     if let Some(e) = adjust(&mut app.ctx.config, &env, def.bind, 0) {
         return apply(app, e);
@@ -1054,15 +1380,27 @@ fn activate(app: &mut App, row: usize) -> Task<Message> {
             Task::none()
         }
         ReturnToDesktop => apply(app, Effect::AskDesktop),
+        Equalizer => open_sub(app, Sub::Eq),
+        Microphone => open_sub(app, Sub::Mic),
+        SpeakerTest => apply(app, Effect::Audio(super::super::audio::Do::TestSpeakers)),
         b if !options(&app.ctx.config, &env, b).is_empty() => {
             let opts = options(&app.ctx.config, &env, b);
-            let now = current(&app.ctx.config, b);
+            let now = current(&app.ctx.config, &env, b);
             let at = opts.iter().position(|o| o.1 == now).unwrap_or(0);
             with(app, |r| r.picker = Some((row, at)));
             Task::none()
         }
         Todo(k) => {
+            super::super::audio::play(app, hearth_audio::Sfx::Error);
             with(app, |r| r.note = Some(format!("Not built yet (TODO(settings): {k})")));
+            Task::none()
+        }
+        AudioOutput | MicInput => {
+            let why = match &env.audio {
+                None => "Still listening for sound devices".to_owned(),
+                Some(s) => no_sound(s),
+            };
+            note(app, why);
             Task::none()
         }
         Steam | Epic | ScanFolders | InstallTo => {
@@ -1075,7 +1413,8 @@ fn activate(app: &mut App, row: usize) -> Task<Message> {
 
 fn pick(app: &mut App, row: usize, at: usize) -> Task<Message> {
     let Some(page) = app.console.as_ref().and_then(|c| c.runes.as_ref()).map(|r| r.focus) else { return Task::none() };
-    let Some(def) = RUNES[page].rows.get(row).copied() else { return Task::none() };
+    let sub = app.console.as_ref().and_then(|c| c.runes.as_ref()).and_then(|r| r.sub);
+    let Some(def) = rows_of(page, sub).get(row).copied() else { return Task::none() };
     let env = env(app);
     let Some((_, value)) = options(&app.ctx.config, &env, def.bind).into_iter().nth(at) else { return Task::none() };
     let e = set(&mut app.ctx.config, &env, def.bind, &value);
@@ -1104,8 +1443,9 @@ pub fn act(app: &mut App, a: Action) -> Task<Message> {
         // Y / Triangle: glow on or off, anywhere in Settings.
         return toggle_glow_now(app);
     }
-    let (view, focus, row, rail, picker) = (r.view, r.focus, r.row, r.rail, r.picker);
-    let n_rows = RUNES[focus].rows.len();
+    let (view, focus, row, rail, picker, sub) = (r.view, r.focus, r.row, r.rail, r.picker, r.sub);
+    let rows = rows_of(focus, sub);
+    let n_rows = rows.len();
     match view {
         View::Circle => match a {
             Action::Left | Action::Up | Action::PageLeft => {
@@ -1164,14 +1504,26 @@ pub fn act(app: &mut App, a: Action) -> Task<Message> {
         },
         View::Book => {
             if let Some((prow, at)) = picker {
-                let n = RUNES[focus].rows.get(prow).map_or(0, |d| options(&app.ctx.config, &env(app), d.bind).len());
+                let bind = rows.get(prow).map(|d| d.bind);
+                let opts = bind.map(|b| options(&app.ctx.config, &env(app), b)).unwrap_or_default();
+                let n = opts.len();
+                let moved_to = match a {
+                    Action::Up => Some(at.saturating_sub(1)),
+                    Action::Down => Some((at + 1).min(n.saturating_sub(1))),
+                    _ => None,
+                };
+                if let Some(to) = moved_to {
+                    with(app, |r| r.picker = Some((prow, to)));
+                    // Choosing a sound pack: hear each one.
+                    if bind == Some(SoundPack)
+                        && to != at
+                        && let Some(o) = opts.get(to)
+                    {
+                        super::super::audio::preview_pack(app, &o.1);
+                    }
+                    return Task::none();
+                }
                 match a {
-                    Action::Up => {
-                        with(app, |r| r.picker = Some((prow, at.saturating_sub(1))));
-                    }
-                    Action::Down => {
-                        with(app, |r| r.picker = Some((prow, (at + 1).min(n.saturating_sub(1)))));
-                    }
                     Action::Confirm => return pick(app, prow, at),
                     Action::Back | Action::Left => {
                         with(app, |r| r.picker = None);
@@ -1183,6 +1535,7 @@ pub fn act(app: &mut App, a: Action) -> Task<Message> {
             match a {
                 Action::PageLeft => turn_to(app, ring_step(focus, RUNES.len(), -1)),
                 Action::PageRight => turn_to(app, ring_step(focus, RUNES.len(), 1)),
+                Action::Back if sub.is_some() => close_sub(app),
                 Action::Back => {
                     end_test(app);
                     with(app, |r| {
@@ -1208,7 +1561,7 @@ pub fn act(app: &mut App, a: Action) -> Task<Message> {
                 }
                 Action::Left | Action::Right => {
                     let dir = if a == Action::Left { -1 } else { 1 };
-                    let bind = RUNES[focus].rows[row.min(n_rows - 1)].bind;
+                    let bind = rows[row.min(n_rows - 1)].bind;
                     let env = env(app);
                     match adjust(&mut app.ctx.config, &env, bind, dir) {
                         Some(e) => return apply(app, e),
@@ -1271,7 +1624,35 @@ mod tests {
     use super::*;
 
     fn env() -> Env {
-        Env { theme_glow: true, theme_strength: Some(GlowStrength::Warm), theme_ink: "#8a4316".into(), ..Env::default() }
+        let dev = |id: &str, d: &str| hearth_audio::Device { id: id.into(), description: d.into(), dsp: None, input: id.ends_with(".rec") };
+        Env {
+            theme_glow: true,
+            theme_strength: Some(GlowStrength::Warm),
+            theme_ink: "#8a4316".into(),
+            // A sound server like the owner's (PipeWire, three outputs, a mic).
+            audio: Some(hearth_audio::Status {
+                kind: hearth_audio::Kind::PipeWire,
+                outputs: vec![dev("pcm0.play", "NVIDIA (0x0084) (HDMI/DP 8ch)"), dev("pcm1.play", "Realtek ALC255 (Internal Analog)"), dev("pcm2.play", "Realtek ALC255 (Front Analog Headphones)")],
+                output: Some("pcm1.play".into()),
+                volume: Some(65),
+                muted: false,
+                inputs: vec![dev("pcm1.rec", "Realtek ALC255 (Internal Analog)")],
+                input: Some("pcm1.rec".into()),
+                in_volume: Some(80),
+                in_muted: false,
+            }),
+            packs: vec![("The theme's own · Embers".into(), String::new()), ("Embers (Hearth)".into(), "default".into()), ("Frost (Winter Ice)".into(), "winter-ice".into())],
+            theme_pack: "Embers".into(),
+            ..Env::default()
+        }
+    }
+
+    /// Every row a page can show: the runes' and the sub-pages'.
+    fn all_rows() -> Vec<(&'static str, RowDef)> {
+        let mut v: Vec<(&'static str, RowDef)> = RUNES.iter().flat_map(|r| r.rows.iter().map(move |d| (r.name, *d))).collect();
+        v.extend(EQ_ROWS.iter().map(|d| ("Audio · Equalizer", *d)));
+        v.extend(MIC_ROWS.iter().map(|d| ("Audio · Microphone", *d)));
+        v
     }
 
     #[test]
@@ -1324,6 +1705,14 @@ mod tests {
             }
             Flicker => cfg.runes.flicker = from.runes.flicker,
             Ink => cfg.runes.ink = from.runes.ink.clone(),
+            UiSounds => cfg.audio.ui_sounds = from.audio.ui_sounds,
+            Music => cfg.audio.music = from.audio.music,
+            SoundPack => cfg.audio.sound_pack = from.audio.sound_pack.clone(),
+            // A preset or a band turns the equalizer on: one setting.
+            EqOn | EqPreset | EqBand(_) => {
+                cfg.audio.eq = from.audio.eq;
+                cfg.audio.eq_gains = from.audio.eq_gains;
+            }
             StickSensitivity => cfg.controllers.stick_percent = from.controllers.stick_percent,
             TriggerPoint => cfg.controllers.trigger_percent = from.controllers.trigger_percent,
             _ => {}
@@ -1347,7 +1736,20 @@ mod tests {
         c.runes.ink = INKS[2].into();
         c.controllers.stick_percent = 40;
         c.controllers.trigger_percent = 80;
+        c.audio.ui_sounds = false;
+        c.audio.music = false;
+        c.audio.sound_pack = "winter-ice".into();
+        c.audio.eq = true;
+        c.audio.eq_gains = [6, 3, 0, 0, 0];
         let answers = vec![
+            (UiSounds, Shown::Toggle(false)),
+            (Music, Shown::Toggle(false)),
+            (SoundPack, Shown::Value("Frost (Winter Ice)".into())),
+            (EqOn, Shown::Toggle(true)),
+            (Equalizer, Shown::Value("Bass boost".into())),
+            (EqPreset, Shown::Slider { at: 2, of: 7, label: "Bass boost".into() }),
+            (EqBand(0), Shown::Slider { at: 18, of: 25, label: "+6 dB".into() }),
+            (EqBand(2), Shown::Slider { at: 12, of: 25, label: "0 dB".into() }),
             (Screens, Shown::Value("Console on the main screen, others beside it".into())),
             (MainScreen, Shown::Value("HDMI-A-1".into())),
             (Scale, Shown::Value("125 %".into())),
@@ -1388,8 +1790,9 @@ mod tests {
         let mut checked = 0usize;
         let mut n = 0usize;
         for start in [Config::default(), touched_cfg.clone()] {
-            for rune in &RUNES {
-                for def in rune.rows {
+            for (name, def) in all_rows() {
+                let rune = Rune { name, summary: "", flavor: "", path: "", rows: &[] };
+                {
                     let b = def.bind;
                     // Every action the row offers.
                     type Act = Box<dyn Fn(&mut Config) -> Option<Effect>>;
@@ -1423,8 +1826,8 @@ mod tests {
                         assert_eq!(back, cfg, "{} / {}: config does not round-trip", rune.name, def.label);
                         assert_eq!(shown(&back, &env, b), shown(&cfg, &env, b), "{} / {}: shown value differs after reload", rune.name, def.label);
                         // 5. A picker choice is the value held, and shown.
-                        if let (Some(Effect::Save | Effect::Theme), Some(v)) = (&effect, chosen) {
-                            assert_eq!(&current(&back, b), v, "{} / {}: chose {v:?} but config.toml holds another", rune.name, def.label);
+                        if let (Some(Effect::Save | Effect::Theme | Effect::SaveAudio), Some(v)) = (&effect, chosen) {
+                            assert_eq!(&current(&back, &env, b), v, "{} / {}: chose {v:?} but config.toml holds another", rune.name, def.label);
                         }
                         checked += 1;
                     }
@@ -1440,7 +1843,7 @@ mod tests {
             assert_eq!(cfg, touched_cfg, "{b:?} {v}: wrote before the trial was kept");
         }
         let _ = std::fs::remove_dir_all(&dir);
-        eprintln!("must_not_break_rows_tell_the_truth: {checked} row actions checked from 2 start configs, 12 known answers, 4 session trials");
+        eprintln!("must_not_break_rows_tell_the_truth: {checked} row actions checked from 2 start configs, {} known answers, 4 session trials", answers.len());
         assert!(checked > 150, "only {checked} actions checked");
     }
 
@@ -1509,7 +1912,8 @@ mod tests {
     #[test]
     fn pages_open_on_a_working_row() {
         assert_eq!(RUNES[9].rows[first_working_row(9)].label, "Return to desktop", "Power opens away from Quit and the stubs");
-        assert_eq!(first_working_row(1), 0, "Audio has no working rows yet: the first one");
+        assert_eq!(RUNES[AUDIO_PAGE].name, "Audio");
+        assert_eq!(first_working_row(AUDIO_PAGE), 0, "Audio opens on Output device");
         assert_eq!(first_working_row(0), 0);
     }
 
@@ -1526,14 +1930,26 @@ mod tests {
     #[test]
     fn rows_show_and_save_the_config() {
         let env = env();
-        for rune in &RUNES {
-            for def in rune.rows {
+        for (_, def) in all_rows() {
+            {
                 let mut cfg = Config::default();
                 let opts = options(&cfg, &env, def.bind);
                 for (label, value) in &opts {
                     let e = set(&mut cfg, &env, def.bind, value);
-                    assert_eq!(e, if def.bind == Backdrop { Effect::Theme } else { Effect::Save }, "{} {label}", def.label);
-                    assert_eq!(&current(&cfg, def.bind), value, "{} {label}: config holds the choice", def.label);
+                    // Live rows tell the sound server; Hearth saves nothing.
+                    if matches!(def.bind, AudioOutput | MicInput) {
+                        let want = if def.bind == AudioOutput { super::super::super::audio::Do::Output(value.clone()) } else { super::super::super::audio::Do::Input(value.clone()) };
+                        assert_eq!(e, Effect::Audio(want), "{} {label}", def.label);
+                        assert_eq!(cfg, Config::default(), "{}: live rows leave the config alone", def.label);
+                        continue;
+                    }
+                    let want = match def.bind {
+                        Backdrop => Effect::Theme,
+                        SoundPack => Effect::SaveAudio,
+                        _ => Effect::Save,
+                    };
+                    assert_eq!(e, want, "{} {label}", def.label);
+                    assert_eq!(&current(&cfg, &env, def.bind), value, "{} {label}: config holds the choice", def.label);
                     // The text shown is the choice's (picker labels may be longer).
                     if let Shown::Value(v) = shown(&cfg, &env, def.bind) {
                         assert!(label.starts_with(&v) || v == "Automatic" || label.contains(&v) || v == *value, "{}: shows {v:?} after picking {label:?}", def.label);

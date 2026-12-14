@@ -33,6 +33,37 @@ pub struct Config {
     pub epic: EpicConfig,
     pub runes: RunesConfig,
     pub controllers: ControllersConfig,
+    pub audio: AudioConfig,
+}
+
+/// Hearth's own sound (console Settings → Audio). The output device,
+/// volume and microphone belong to the sound server, which remembers them;
+/// these are Hearth's choices.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct AudioConfig {
+    /// Clicks and chimes as you move around the console.
+    pub ui_sounds: bool,
+    /// Their loudness, percent.
+    pub ui_volume: u8,
+    /// Sound pack: a theme folder's name whose `sounds/` to use; empty =
+    /// the pack of the theme in use.
+    pub sound_pack: String,
+    /// The theme's music while console mode is open (it pauses while a game
+    /// runs).
+    pub music: bool,
+    /// Music loudness, percent.
+    pub music_volume: u8,
+    /// The equalizer (with PipeWire it shapes every program's sound).
+    pub eq: bool,
+    /// Gains of its five bands, dB (60 Hz, 250 Hz, 1 kHz, 4 kHz, 12 kHz).
+    pub eq_gains: [i8; 5],
+}
+
+impl Default for AudioConfig {
+    fn default() -> Self {
+        Self { ui_sounds: true, ui_volume: 70, sound_pack: String::new(), music: true, music_volume: 40, eq: false, eq_gains: [0; 5] }
+    }
 }
 
 /// How Hearth reads controllers in its own menus (console Settings →

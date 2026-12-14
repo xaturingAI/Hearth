@@ -9,6 +9,7 @@ rust-version.workspace = true
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 hearth-art = { version = "0.1.0", path = "../../crates/hearth-art" }
+hearth-audio = { version = "0.1.0", path = "../../crates/hearth-audio" }
 reqwest = "0.13"
 hearth-core = { version = "0.1.0", path = "../../crates/hearth-core" }
 hearth-input = { version = "0.1.0", path = "../../crates/hearth-input" }

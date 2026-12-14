@@ -1,0 +1,8 @@
+Music by Eric Matyas
+www.soundimage.org
+
+Royalty-free under the Soundimage International Public License
+(https://soundimage.org/sample-page/). The licence asks for this credit
+inside the app: Hearth shows it in Settings → Audio (the theme's
+`music_credit` in theme.toml). Attribution rules:
+https://soundimage.org/attribution-info/
