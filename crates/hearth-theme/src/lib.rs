@@ -175,6 +175,8 @@ impl GlowStrength {
 pub enum Particle {
     Ember,
     Snow,
+    /// Blossom petals drifting down, swaying and turning.
+    Petals,
     None,
 }
 
@@ -406,6 +408,15 @@ pub fn watch(dir: &Path, mut changed: impl FnMut() + Send + 'static) -> notify::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cherry_blossom_parses_and_validates() {
+        let t = parse(include_str!("../../../themes/cherry-blossom/theme.toml")).unwrap();
+        assert_eq!(t.theme.name, "Cherry Blossom");
+        assert_eq!(t.runes.particle, Particle::Petals);
+        assert_eq!(t.runes.page.inks[0], t.runes.page.ink_accent);
+        assert!(validate(&t, None).is_empty(), "{:?}", validate(&t, None));
+    }
 
     #[test]
     fn winter_ice_parses_and_validates() {

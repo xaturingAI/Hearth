@@ -1,0 +1,48 @@
+# Cherry Blossom: Hearth under a sakura tree at dusk. Plum-night sky,
+# blossom-pink glow, petals drifting down, warm washi-paper pages.
+# Install: copy this folder to ~/.local/share/hearth/themes/cherry-blossom/
+# and pick it in Settings → Rice → Shell backdrop.
+
+[theme]
+name = "Cherry Blossom"
+author = "Hearth"
+
+[colors]
+accent = "#f4a7c0"
+background = "#0f080d"
+surface = "#1e1119d0"
+text = "#fbeef3"
+text_dim = "#c9a5b5"
+focus_ring = "#f4a7c0"
+button = "#fbeef32e"
+button_focused = "#fbeef3"
+button_text_focused = "#1e1119"
+
+[console]
+backdrop_dim = 0.58
+
+[runes]
+accent = "#f4a7c0"
+bg_inner = "#3a1f2e"
+bg_mid = "#1e1119"
+bg_outer = "#0f080d"
+text = "#fbeef3"
+text_dim = "#c9a5b5"
+stone_idle = "#2a1722"
+stone_focus = "#4a2638"
+glyph_idle = "#e3c3d0"
+particle = "petals"
+stone_shape = "circle"
+ley_lines = false
+
+# Washi paper with sakura ink.
+[runes.page]
+parchment = "#f6ece9"
+parchment_edge = "#e8d4d2"
+ink = "#2d1d24"
+ink_soft = "#5a4250"
+ink_accent = "#b5416b"
+rule = "#dcc2c6"
+control = "#c7547e"
+# Ink swatches: sakura, sumi black, young leaf, wisteria.
+inks = ["#b5416b", "#2d1d24", "#4f6b3a", "#7a4a8c"]

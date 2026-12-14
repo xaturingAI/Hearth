@@ -558,6 +558,10 @@ impl Scene<'_> {
 
     fn particles(&self, f: &mut Frame, px: f32, alpha: f32) {
         let acc = self.pal.accent;
+        if self.particle == Particle::Petals {
+            self.petals(f, px, alpha);
+            return;
+        }
         let snow = self.particle == Particle::Snow;
         let colour = if snow { self.pal.text } else { acc };
         for i in 0..12u32 {
@@ -577,6 +581,40 @@ impl Scene<'_> {
             let fade = (ph * PI).sin() * near_text;
             self.halo(f, px, Point::new(x, y), size / 2.0, 8.0, 0.55, colour, alpha * fade);
             self.mesh_fill(f, &Path::circle(Point::new(x, y), size / 2.0), Color { a: alpha * fade, ..colour });
+        }
+    }
+
+    /// Blossom petals: fourteen drift down across the screen, swaying and
+    /// slowly turning; each is two curves meeting at a notch, in the accent
+    /// with a lighter edge.
+    fn petals(&self, f: &mut Frame, px: f32, alpha: f32) {
+        let acc = self.pal.accent;
+        let light = mix3(acc, Color::WHITE, 0.45);
+        for i in 0..14u32 {
+            let h1 = (i.wrapping_mul(2654435761) >> 7) as f32 / (u32::MAX >> 7) as f32;
+            let h2 = ((i.wrapping_mul(40503).wrapping_add(17)) % 1000) as f32 / 1000.0;
+            let period = 7.0 + 5.0 * h2;
+            let ph = ((self.t + i as f32 * 0.91) / period).fract();
+            let x = 60.0 + h1 * 1160.0 + (self.t * 0.6 + i as f32 * 1.7).sin() * 34.0 + ph * 60.0;
+            let y = 70.0 + ph * 600.0;
+            let size = 7.0 + 4.0 * h2;
+            let turn = self.t * (0.6 + h1) + i as f32;
+            let fade = (ph * PI).sin().min(0.85);
+            let c = Point::new(x, y);
+            self.halo(f, px, c, size * 0.4, 6.0, 0.35, light, alpha * fade);
+            let (sn, cs) = turn.sin_cos();
+            // A petal along its own axis: tip at -size, notch at +size.
+            let pt = |u: f32, v: f32| Point::new(c.x + u * cs - v * sn * 0.75, c.y + u * sn + v * cs * 0.75);
+            let petal = Path::new(|b| {
+                b.move_to(pt(-size, 0.0));
+                b.quadratic_curve_to(pt(-size * 0.1, -size * 0.95), pt(size, -size * 0.35));
+                b.line_to(pt(size * 0.72, 0.0));
+                b.line_to(pt(size, size * 0.35));
+                b.quadratic_curve_to(pt(-size * 0.1, size * 0.95), pt(-size, 0.0));
+                b.close();
+            });
+            self.mesh_fill(f, &petal, Color { a: 0.9 * alpha * fade, ..acc });
+            self.mesh_stroke(f, &petal, Stroke::default().with_color(Color { a: 0.7 * alpha * fade, ..light }).with_width(0.8));
         }
     }
 
@@ -680,7 +718,8 @@ impl Scene<'_> {
             self.glyph_glow(f, px, i, gat, 88.0, 2.0, p.accent, (6.0, 18.0), (0.9, 0.6), k * self.breath());
             self.glyph(f, i, gat, 88.0, 2.0, a(p.ink_accent, k));
             y += 88.0 + 14.0;
-            self.text(f, rune.name, Point::new(x, y), 40.0, CINZEL, a(p.ink, k), TextAlign::Left, Vertical::Top);
+            // The page name is written in the chosen ink (Rice → Ink color).
+        self.text(f, rune.name, Point::new(x, y), 40.0, CINZEL, a(p.ink_accent, k), TextAlign::Left, Vertical::Top);
             y += 50.0 + 14.0;
             self.put_text(f, Text {
                 content: rune.flavor.into(),
