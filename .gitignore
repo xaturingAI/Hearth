@@ -1,4 +1,10 @@
+# Build output
 /target/
+debug/
+**/*.rs.bk
+*.pdb
+**/mutants.out*/
+rustc-ice-*.txt
 
 # Theme music (soundimage.org): its licence forbids hosting the tracks as
 # standalone downloads. Each folder's CREDITS.txt says where to get them.
