@@ -165,7 +165,7 @@ pub fn job(ctx: &mut Context, q: &str, mode: impl FnOnce(&hearth_core::epic::Epi
     let row = find(ctx, q)?;
     let mode = mode(&row);
     println!("{}: {:?}", row.title, mode);
-    let job = crate::epic_install::Job { paths: ctx.paths.clone(), secrets: ctx.secrets.clone(), app_name: row.app_name.clone(), mode };
+    let job = crate::epic_install::Job { paths: ctx.paths.clone(), secrets: ctx.secrets.clone(), app_name: row.app_name.clone(), mode, pace: hearth_core::pace::Pace::from_config(&ctx.config.downloads) };
     let rt = tokio::runtime::Runtime::new()?;
     let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();

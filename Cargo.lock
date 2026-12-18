@@ -2072,6 +2072,7 @@ dependencies = [
  "hearth-secrets",
  "hex",
  "keyvalues-parser",
+ "libc",
  "lzma-rs",
  "reqwest",
  "serde",

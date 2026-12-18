@@ -133,7 +133,7 @@ pub fn install(ctx: &Context, query: &str, library: Option<std::path::PathBuf>) 
     let game = crate::library_cli::find(&games, query)?;
     let appid: u32 = game.provider_game_id.parse()?;
     let library = library.or_else(|| game.install.as_ref().filter(|i| !i.offline).and_then(|i| steam_install::library_of(&i.path)));
-    let job = Job { paths: ctx.paths.clone(), config: ctx.config.clone(), secrets: ctx.secrets.clone(), appid, library };
+    let job = Job { paths: ctx.paths.clone(), config: ctx.config.clone(), secrets: ctx.secrets.clone(), appid, library, limit: Default::default() };
     let rt = tokio::runtime::Runtime::new()?;
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     rt.block_on(async move {

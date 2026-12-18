@@ -65,6 +65,10 @@ pub fn run(mode: Mode) -> anyhow::Result<()> {
         .font(include_bytes!("../../assets/fonts/Inter-Regular.ttf").as_slice())
         .font(include_bytes!("../../assets/fonts/Inter-Medium.ttf").as_slice())
         .font(include_bytes!("../../assets/fonts/Inter-SemiBold.ttf").as_slice())
+        // Use our bundled Inter as the default UI font. The iced/cosmic-text
+        // default SansSerif resolves to "Open Sans", which is not installed on
+        // this FreeBSD system, so unspecified text would not render.
+        .default_font(iced::Font::with_name("Inter"))
         .subscription(App::subscription)
         .title(|app: &App| if app.mini { "Hearth Mini".into() } else { "Hearth".to_string() })
         .theme(|_: &App| Theme::Dark)
@@ -127,6 +131,9 @@ pub struct App {
     pub(crate) transfers: hearth_core::downloads::Downloads,
     /// Downloads page filter (None: everything).
     dl_filter: Option<hearth_core::downloads::Kind>,
+    /// The one speed limit every Steam and Epic download shares; its rate
+    /// follows `[downloads] limit_mb` (changes apply to running downloads).
+    pub(crate) dl_limit: std::sync::Arc<hearth_core::pace::RateLimit>,
     /// Quitting was asked for while downloads run: confirm first.
     pub(crate) quit_ask: bool,
     /// Login session: a power action or the desktop choice waiting for a
@@ -284,6 +291,7 @@ impl App {
             downloads: Default::default(),
             transfers: hearth_core::downloads::Downloads::in_memory(),
             dl_filter: None,
+            dl_limit: Default::default(),
             quit_ask: false,
             session_ask: None,
             session_note: None,
@@ -307,6 +315,7 @@ impl App {
         app.nexus = nexus::Nexus::load(&app.ctx.secrets);
         app.epic = epic::Epic::from_db(&app.ctx.db);
         app.transfers = hearth_core::downloads::Downloads::load(&app.ctx.paths.data_dir.join("downloads.json"));
+        app.dl_limit.set_mb(app.ctx.config.downloads.limit_mb);
         app.load_theme();
         app.known_grey();
         if mode == Mode::Console {

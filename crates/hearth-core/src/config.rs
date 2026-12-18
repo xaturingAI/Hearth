@@ -34,6 +34,38 @@ pub struct Config {
     pub runes: RunesConfig,
     pub controllers: ControllersConfig,
     pub audio: AudioConfig,
+    pub downloads: DownloadsConfig,
+}
+
+/// How game installs and updates download (Steam and Epic). Gentle by
+/// default: a big download must never make the rest of the system crawl,
+/// even onto a slow USB disk or over a weak wifi card.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DownloadsConfig {
+    /// Pieces fetched at the same time (1–32). Fewer is gentler on slow
+    /// disks and wifi; more can be faster on a fast line.
+    pub parallel: u8,
+    /// Speed limit for all downloads together, MB/s; 0 = no limit.
+    pub limit_mb: u32,
+    /// Make sure written data reaches the disk every 64 MB per file, so the
+    /// download can never run far ahead of a slow disk.
+    pub gentle_disk: bool,
+}
+
+impl DownloadsConfig {
+    pub const MAX_PARALLEL: u8 = 32;
+
+    /// `parallel`, kept inside 1..=32 (a hand-edited 0 must not stall).
+    pub fn parallel(&self) -> usize {
+        self.parallel.clamp(1, Self::MAX_PARALLEL) as usize
+    }
+}
+
+impl Default for DownloadsConfig {
+    fn default() -> Self {
+        Self { parallel: 8, limit_mb: 0, gentle_disk: true }
+    }
 }
 
 /// Hearth's own sound (console Settings → Audio). The output device,

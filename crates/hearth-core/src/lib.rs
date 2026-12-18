@@ -10,6 +10,7 @@ pub mod downloads;
 pub mod epic;
 pub mod library;
 pub mod models;
+pub mod pace;
 pub mod paths;
 pub mod redact;
 

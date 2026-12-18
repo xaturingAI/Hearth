@@ -38,6 +38,8 @@ pub struct Job {
     pub secrets: Arc<dyn SecretStore>,
     pub app_name: String,
     pub mode: Mode,
+    /// Pieces at once, speed limit, pushing data to disk (`[downloads]`).
+    pub pace: hearth_core::pace::Pace,
 }
 
 /// A folder name from a title: letters, digits, spaces, `-`, `_`, `.`.
@@ -157,7 +159,7 @@ async fn work(job: &Job, tx: &UnboundedSender<Event>, cancel: Arc<AtomicBool>) -
     if !need.is_empty() {
         let size = install::download_size(&m, &need);
         phase(&format!("Downloading {} files ({:.2} GB)…", need.len(), size as f64 / 1e9));
-        let cdn = install::Cdn { http: reqwest::Client::builder().user_agent(format!("Hearth/{}", crate::nexus::VERSION)).build().map_err(|e| e.to_string())?, base_urls: Arc::new(build.base_urls.clone()) };
+        let cdn = install::Cdn { http: reqwest::Client::builder().user_agent(format!("Hearth/{}", crate::nexus::VERSION)).build().map_err(|e| e.to_string())?, base_urls: Arc::new(build.base_urls.clone()), limit: job.pace.limit.clone() };
         let progress_tx = tx.clone();
         let mut last = std::time::Instant::now();
         let mut on_dl = move |p: install::Progress| {
@@ -166,7 +168,7 @@ async fn work(job: &Job, tx: &UnboundedSender<Event>, cancel: Arc<AtomicBool>) -
                 let _ = progress_tx.send(Event::Progress { done: p.done, total: p.total, downloaded: p.done });
             }
         };
-        match install::install(m.clone(), cdn, &dir, &need, cancel.clone(), &mut on_dl).await {
+        match install::install(m.clone(), cdn, &dir, &need, cancel.clone(), &job.pace, &mut on_dl).await {
             Ok(()) => {}
             Err(InstallError::Cancelled) => return Err("paused: press Install to continue where it stopped".into()),
             Err(e) => return Err(e.to_string()),

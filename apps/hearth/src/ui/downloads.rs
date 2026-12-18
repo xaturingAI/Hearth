@@ -52,6 +52,29 @@ pub enum Msg {
     Filter(Option<hearth_core::downloads::Kind>),
     ClearHistory,
     Remove(u64),
+    /// `[downloads] parallel` (applies to downloads started after).
+    Parallel(u8),
+    /// `[downloads] limit_mb` (applies at once, to running ones too).
+    Limit(u32),
+    /// `[downloads] gentle_disk` (applies to downloads started after).
+    Gentle(bool),
+}
+
+/// Pieces-at-once choices offered.
+pub const PARALLEL_CHOICES: [u8; 5] = [2, 4, 8, 16, 32];
+/// Speed limits offered, MB/s (0 = no limit).
+pub const LIMIT_CHOICES: [u32; 7] = [0, 1, 2, 5, 10, 25, 50];
+
+/// "No limit", "5 MB/s".
+pub fn limit_label(mb: u32) -> String {
+    if mb == 0 { "No limit".into() } else { format!("{mb} MB/s") }
+}
+
+fn save_downloads(app: &mut App) {
+    app.dl_limit.set_mb(app.ctx.config.downloads.limit_mb);
+    if let Err(e) = app.ctx.save_config() {
+        tracing::warn!("saving config: {e}");
+    }
 }
 
 /// Downloads and installs the latest me3, as an entry on the Downloads
@@ -100,6 +123,18 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
     match m {
         Msg::Library(l) => app.install_library = Some(l.path),
         Msg::Filter(k) => app.dl_filter = k,
+        Msg::Parallel(n) => {
+            app.ctx.config.downloads.parallel = n.clamp(1, hearth_core::config::DownloadsConfig::MAX_PARALLEL);
+            save_downloads(app);
+        }
+        Msg::Limit(mb) => {
+            app.ctx.config.downloads.limit_mb = mb;
+            save_downloads(app);
+        }
+        Msg::Gentle(on) => {
+            app.ctx.config.downloads.gentle_disk = on;
+            save_downloads(app);
+        }
         Msg::Bytes(reg, d, t) => app.transfers.progress(reg, t.map(|t| d as f32 / t.max(1) as f32), Some((d, t.unwrap_or(0)))),
         Msg::ClearHistory => app.transfers.clear_history(),
         Msg::Remove(id) => app.transfers.remove(id),
@@ -180,7 +215,7 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
                 Download { status: "Starting…".into(), done: 0, total: 0, downloaded: 0, started: std::time::Instant::now(), cancel: cancel.clone(), reg },
             );
             app.launch_error = None;
-            let job = Job { paths: app.ctx.paths.clone(), config: app.ctx.config.clone(), secrets: app.ctx.secrets.clone(), appid, library };
+            let job = Job { paths: app.ctx.paths.clone(), config: app.ctx.config.clone(), secrets: app.ctx.secrets.clone(), appid, library, limit: app.dl_limit.clone() };
             let stream = iced::stream::channel(32, async move |mut out: iced::futures::channel::mpsc::Sender<Message>| {
                 let (tx, mut rx) = unbounded_channel();
                 let work = tokio::spawn(steam_install::run(job, tx, cancel));
@@ -235,7 +270,7 @@ pub fn update(app: &mut App, m: Msg) -> Task<Message> {
                 Download { status: "Starting…".into(), done: 0, total: 0, downloaded: 0, started: std::time::Instant::now(), cancel: cancel.clone(), reg },
             );
             app.launch_error = None;
-            let job = crate::epic_install::Job { paths: app.ctx.paths.clone(), secrets: app.ctx.secrets.clone(), app_name: g.provider_game_id.clone(), mode };
+            let job = crate::epic_install::Job { paths: app.ctx.paths.clone(), secrets: app.ctx.secrets.clone(), app_name: g.provider_game_id.clone(), mode, pace: hearth_core::pace::Pace::new(&app.ctx.config.downloads, app.dl_limit.clone()) };
             let flag = cancel.flag();
             let stream = iced::stream::channel(32, async move |mut out: iced::futures::channel::mpsc::Sender<Message>| {
                 let (tx, mut rx) = unbounded_channel();
@@ -336,6 +371,32 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
     }
     filters = filters.push(space::horizontal());
     filters = filters.push(button(text("Clear history").size(13)).style(button::secondary).on_press_maybe(app.transfers.history().next().map(|_| m(Msg::ClearHistory))));
+    // How hard game downloads go (Steam and Epic).
+    let dc = &app.ctx.config.downloads;
+    let choice = |label: String, on: bool, msg: Message| button(text(label).size(12)).style(if on { button::primary } else { button::secondary }).on_press(msg);
+    let mut speed = row![text("Speed limit").size(13).width(150)].spacing(4).align_y(Alignment::Center);
+    for mb in LIMIT_CHOICES {
+        speed = speed.push(choice(limit_label(mb), dc.limit_mb == mb, m(Msg::Limit(mb))));
+    }
+    if !LIMIT_CHOICES.contains(&dc.limit_mb) {
+        speed = speed.push(text(format!("({} from config.toml)", limit_label(dc.limit_mb))).size(12));
+    }
+    let mut at_once = row![text("Pieces at once").size(13).width(150)].spacing(4).align_y(Alignment::Center);
+    for n in PARALLEL_CHOICES {
+        at_once = at_once.push(choice(n.to_string(), dc.parallel() == n as usize, m(Msg::Parallel(n))));
+    }
+    at_once = at_once.push(text("fewer is gentler on slow disks and wifi").size(12));
+    let gentle = iced::widget::toggler(dc.gentle_disk)
+        .label("Gentle on slow disks (wait for the disk every 64 MB, so the system stays responsive)")
+        .text_size(13)
+        .on_toggle(move |on| m(Msg::Gentle(on)));
+    let settings = column![
+        speed,
+        at_once,
+        gentle,
+        text("The speed limit applies at once; the other two apply to downloads started after.").size(11),
+    ]
+    .spacing(6);
     let card = |e: &Entry| -> iced::Element<'_, Message> {
         let for_game = e.game.as_ref().map(|(_, t)| format!("for {t} · ")).unwrap_or_default();
         let detail = if e.detail.is_empty() { String::new() } else { format!(" ({})", e.detail) };
@@ -403,7 +464,7 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
             list = list.push(card(e));
         }
     }
-    column![text("Downloads").size(28), filters, rule::horizontal(1), scrollable(list.padding([0, 12])).height(Length::Fill)]
+    column![text("Downloads").size(28), settings, rule::horizontal(1), filters, rule::horizontal(1), scrollable(list.padding([0, 12])).height(Length::Fill)]
         .spacing(10)
         .padding(24)
         .into()

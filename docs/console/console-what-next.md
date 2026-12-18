@@ -1,6 +1,6 @@
 # Console Settings ("Hearth Runes"): what is done, what is next
 
-Last updated 2026-12-13. Branch `100x/hearth-runes` (on top of
+Last updated 2026-12-14 (Audio page built). Branch `100x/hearth-runes` (on top of
 `100x/console-session`). Spec: `.claude/skills/hearth-runes/SKILL.md` and
 `docs/hearth-runes-build-prompt.md`.
 
@@ -40,12 +40,17 @@ Console mode (`hearth --console` or the Hearth login session):
 - **Theme settings:** stone shape (circle or diamond), ley lines, particles (ember, snow, petals or none), and each theme's own ink swatches (`inks = [...]`). Every colour on the screen comes from the theme.
 - **Install:** copy a theme folder to `~/.local/share/hearth/themes/`, then pick it in Rice → Shell backdrop.
 
-### Rows that work (22 of 51)
+### Rows that work (29 of 53)
 | Page | Row | What it uses |
 |---|---|---|
 | Display | Display layout | `[console] screens` (in the login session: 15 s trial, kept only when you say so) |
 | Display | Console shows on | `[console] main_screen` (same trial) |
 | Display | Interface scale | `[ui] scale` |
+| Audio | Output device | live: the sound server's default output (games follow it) |
+| Audio | Interface sounds, Sound pack, Background music | `[audio] ui_sounds, sound_pack, music` |
+| Audio | Master volume | live: default output volume (A mutes) |
+| Audio | Equalizer → page | `[audio] eq, eq_gains` (preset + five bands) |
+| Audio | Microphone → page | live: default input, input volume, Hear yourself, Test speakers, level bar |
 | Controllers | Connected pads | live: the pad names, or "Not answering: plug it in again" |
 | Controllers | Stick sensitivity | `[controllers] stick_percent` (5 steps) |
 | Controllers | Trigger point | `[controllers] trigger_percent` (5 steps) |
@@ -60,6 +65,16 @@ Console mode (`hearth --console` or the Hearth login session):
 | Session | Compositor | `[console] compositor` |
 | Session | Display arrangement | `[console] screens` |
 | Power | Return to desktop, Quit Hearth | actions, each asks first |
+
+### Audio (2026-12-14)
+- **Crate `hearth-audio`** (new; only new outside crate: `symphonia` 0.6 with mp3/ogg/vorbis/wav, owner OK):
+  - `server`: PipeWire or PulseAudio through `pactl` (games use the same Pulse layer), plain OSS without a server (`/dev/sndstat`, `/dev/mixerN`).
+  - `eq`: five bands (60 Hz shelf, 250 Hz, 1 kHz, 4 kHz, 12 kHz shelf, ±12 dB) and presets. With PipeWire it is a filter-chain "smart filter" in front of the default output, so every program goes through it; Hearth runs it as its own `pipewire -c ~/.local/share/hearth/audio/hearth-eq.conf` client, left running after Hearth quits; bands change live (`pw-cli set-param`). Without PipeWire it shapes Hearth's own sounds only (software biquads).
+  - `engine`: one mixing thread, played as one `pacat` stream "Hearth sounds" (or `/dev/dsp`); closes after 20 s of quiet. Interface sounds, theme music (streamed, 2 s fade in, pauses while a game from Hearth runs), mic test (`parec`, level, Hear yourself).
+- **Sounds:** each theme has its own original pack, synthesised by `packaging/sounds/make_sounds.py`: Embers (default, wood and fire), Frost (winter-ice, glass bells), Petals (cherry-blossom, plucked strings). Theme schema: `[sounds] pack, pack_name, music, music_credit`. The default theme's sounds and music are built into the binary.
+- **Login session:** Hearth starts the sound server when none answers: PipeWire (which starts WirePlumber), then pipewire-pulse; PulseAudio only when PipeWire is missing. The start script no longer runs `pulseaudio --start`.
+- **Checked live** (2026-12-14, this machine): all 3 outputs and the mic found under PulseAudio 17 and PipeWire 1.6.12; Hearth's sounds, the left/right test chime and music captured on the output's monitor; the mic level read; the PipeWire equalizer started, changed live (read back) and stopped. Music decode: 6 MB RSS, little CPU.
+- **Try:** `cargo run -p hearth-audio --example audio_check -- status | sounds themes/default/sounds | music <mp3> 5 | mic 3`.
 
 ### Controllers
 - **Detection:** the console top bar names the pad (or "No controller" / "Controller not answering"), and a notice appears when a pad is plugged in or unplugged.
@@ -84,11 +99,10 @@ Console mode (`hearth --console` or the Hearth login session):
 
 ## Still left
 
-### Rows that are placeholders (29)
+### Rows that are placeholders (24)
 | Page | Rows (`TODO(settings)` key) |
 |---|---|
 | Display | Refresh rate (`display.refresh_rate`), HDR (`display.hdr`), Night warmth (`display.night_warmth`) |
-| Audio | all five: Output device, Interface sounds, Sound pack, Background music, Master volume (`audio.*`) |
 | Controllers | Button glyphs, Remap buttons, Rumble (`controllers.glyphs/remap/rumble`) |
 | Library | Library drives, Sort by, Show apps and tools, Collections (`library.*`) |
 | Runners | One prefix per game, DXVK, Manage runners, Winetricks (`runners.*`) |
@@ -112,7 +126,12 @@ Good first picks:
 - **Config edits:** Settings rewrites the whole `config.toml` from memory, so a hand edit made while Hearth runs is lost on the next change.
 - **Config typos:** a typo in `config.toml` stops Hearth starting. In the login session it should fall back to defaults and say so.
 - **Console home** hint line still uses plain small text; it should get the round pad badges Settings uses.
-- **Optional (spec):** page-curl animation, sounds (page turn, UI clicks), custom glyph sets (`glyph_set`), more than 12 runes (paging the ring).
+- **Audio left:**
+  - Your KDE desktop still runs PulseAudio (the system equalizer needs PipeWire there too). Switching it is a desktop setting, not done by Hearth.
+  - Music and UI sound volume are config keys only (`[audio] music_volume`, `ui_volume`); there was no room for rows (7 per page).
+  - Credits: all four tracks are Eric Matyas (soundimage.org, Soundimage International Public License: free, commercial OK, credit required **in the app**). Shown on the Audio page; `CREDITS.txt` in each music folder.
+  - Rice → Page-turn sound is still a stub (the Page sound already plays on LB/RB).
+- **Optional (spec):** page-curl animation, custom glyph sets (`glyph_set`), more than 12 runes (paging the ring).
 - **100x run:** review rounds 3–5 (UI/UX, then the ship test) and `100x finish`. The branch is not merged into `main`.
 
 ## Files
@@ -125,6 +144,9 @@ Good first picks:
 | Pad state, notices, calibration hand-off | `apps/hearth/src/ui/console.rs` |
 | Controller input, ignore list, watchdog | `crates/hearth-input/src/{lib,sdl}.rs` |
 | Theme schema | `crates/hearth-theme/src/lib.rs` |
-| Config keys (`[runes]`, `[controllers]`) | `crates/hearth-core/src/config.rs` |
+| Config keys (`[runes]`, `[controllers]`, `[audio]`) | `crates/hearth-core/src/config.rs` |
+| Sound: devices, equalizer, engine, decoding | `crates/hearth-audio/src/{server,eq,engine,decode,oss}.rs` |
+| Sound in the app (sync, live rows) | `apps/hearth/src/ui/audio.rs` |
+| Sound pack generator | `packaging/sounds/make_sounds.py` |
 | Themes | `themes/default`, `themes/winter-ice`, `themes/cherry-blossom` |
 | Controller notes | `docs/controllers.md` |

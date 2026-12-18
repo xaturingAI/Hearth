@@ -69,6 +69,12 @@ pub enum Bind {
     Epic,
     /// `[epic] install_root` (read-only here).
     InstallTo,
+    /// `[downloads] limit_mb` (picker; applies to running downloads too).
+    DownloadLimit,
+    /// `[downloads] parallel` (picker).
+    DownloadsAtOnce,
+    /// `[downloads] gentle_disk`.
+    GentleDisk,
     /// `[runes] glow`.
     Glow,
     /// `[runes] glow_strength`.
@@ -235,7 +241,9 @@ pub const RUNES: [Rune; 10] = [
         flavor: "How gifts arrive at the door: download speed, where they land, and whether the door stays shut.",
         path: "M6 20 H34 M20 6 V34 M10 10 L30 30",
         rows: &[
-            r("Download limit", Value, Todo("network.download_limit")),
+            r("Download limit", Value, DownloadLimit),
+            r("Pieces at once", Value, DownloadsAtOnce),
+            r("Gentle on slow disks", Toggle, GentleDisk),
             r("Install to", Value, InstallTo),
             r("Offline mode", Toggle, Todo("network.offline")),
             r("Check for updates", Value, Todo("network.check_updates")),
@@ -508,6 +516,9 @@ pub fn shown(cfg: &Config, env: &Env, b: Bind) -> Shown {
         Steam => Shown::Info(env.steam.as_ref().map_or("Signed out".into(), |a| format!("Signed in as {a}"))),
         Epic => Shown::Info(env.epic.as_ref().map_or("Signed out".into(), |a| format!("Signed in as {a}"))),
         InstallTo => Shown::Info(format!("Epic: {}", cfg.epic.install_root.as_deref().map_or("~/Games/Epic".into(), path_label))),
+        DownloadLimit => Shown::Value(super::super::downloads::limit_label(cfg.downloads.limit_mb)),
+        DownloadsAtOnce => Shown::Value(cfg.downloads.parallel().to_string()),
+        GentleDisk => Shown::Toggle(cfg.downloads.gentle_disk),
         Glow => Shown::Toggle(glow_on(cfg, env)),
         GlowStrength => {
             let s = strength(cfg, env);
@@ -617,6 +628,20 @@ fn compositor_label(v: &str) -> &'static str {
 pub fn options(cfg: &Config, env: &Env, b: Bind) -> Vec<(String, String)> {
     use crate::session::Screens as S;
     match b {
+        DownloadLimit => {
+            use super::super::downloads::{LIMIT_CHOICES, limit_label};
+            let mut v: Vec<u32> = LIMIT_CHOICES.to_vec();
+            // A hand-set limit stays choosable.
+            if !v.contains(&cfg.downloads.limit_mb) {
+                v.push(cfg.downloads.limit_mb);
+                v.sort_unstable();
+            }
+            v.into_iter().map(|mb| (limit_label(mb), mb.to_string())).collect()
+        }
+        DownloadsAtOnce => super::super::downloads::PARALLEL_CHOICES
+            .iter()
+            .map(|n| (if *n == 8 { format!("{n} (default)") } else { n.to_string() }, n.to_string()))
+            .collect(),
         Screens => [S::Mirror, S::Extend, S::Single].iter().map(|s| (s.label().to_owned(), s.config().to_owned())).collect(),
         MainScreen => {
             let mut v = vec![("Automatic (an external screen first)".to_owned(), String::new())];
@@ -664,6 +689,8 @@ pub fn options(cfg: &Config, env: &Env, b: Bind) -> Vec<(String, String)> {
 /// The value a picker row holds now (to mark it).
 pub fn current(cfg: &Config, env: &Env, b: Bind) -> String {
     match b {
+        DownloadLimit => cfg.downloads.limit_mb.to_string(),
+        DownloadsAtOnce => cfg.downloads.parallel().to_string(),
         Screens => crate::session::Screens::parse(&cfg.console.screens).config().to_owned(),
         MainScreen => cfg.console.main_screen.clone(),
         Scale => SCALES.iter().min_by(|a, b| (*a - cfg.ui.scale).abs().total_cmp(&(*b - cfg.ui.scale).abs())).map(|s| s.to_string()).unwrap_or_default(),
@@ -680,6 +707,14 @@ pub fn current(cfg: &Config, env: &Env, b: Bind) -> String {
 /// Sets a picker row to `value` (one of its `options`).
 pub fn set(cfg: &mut Config, env: &Env, b: Bind, value: &str) -> Effect {
     match b {
+        DownloadLimit => match value.parse::<u32>() {
+            Ok(mb) => cfg.downloads.limit_mb = mb,
+            Err(_) => return Effect::None,
+        },
+        DownloadsAtOnce => match value.parse::<u8>() {
+            Ok(n) if (1..=hearth_core::config::DownloadsConfig::MAX_PARALLEL).contains(&n) => cfg.downloads.parallel = n,
+            _ => return Effect::None,
+        },
         Screens => {
             let s = crate::session::Screens::parse(value);
             if env.in_session {
@@ -760,6 +795,13 @@ pub fn adjust(cfg: &mut Config, env: &Env, b: Bind, dir: i32) -> Option<Effect> 
             if all[next as usize] != hearth_theme::GlowStrength::Off {
                 cfg.runes.glow = Some(true);
             }
+        }
+        GentleDisk => {
+            let want = if dir == 0 { !cfg.downloads.gentle_disk } else { dir > 0 };
+            if want == cfg.downloads.gentle_disk {
+                return Some(Effect::None);
+            }
+            cfg.downloads.gentle_disk = want;
         }
         Flicker => {
             let on = flicker_on(cfg);
@@ -1198,6 +1240,7 @@ fn apply(app: &mut App, e: Effect) -> Task<Message> {
         let path = app.ctx.paths.config_file();
         let note = save_or_restore(&mut app.ctx.config, before, &path);
         super::apply_calibration(&app.ctx.config);
+        app.dl_limit.set_mb(app.ctx.config.downloads.limit_mb);
         note
     };
     match e {
@@ -1715,6 +1758,9 @@ mod tests {
             }
             StickSensitivity => cfg.controllers.stick_percent = from.controllers.stick_percent,
             TriggerPoint => cfg.controllers.trigger_percent = from.controllers.trigger_percent,
+            DownloadLimit => cfg.downloads.limit_mb = from.downloads.limit_mb,
+            DownloadsAtOnce => cfg.downloads.parallel = from.downloads.parallel,
+            GentleDisk => cfg.downloads.gentle_disk = from.downloads.gentle_disk,
             _ => {}
         }
     }
@@ -1741,7 +1787,13 @@ mod tests {
         c.audio.sound_pack = "winter-ice".into();
         c.audio.eq = true;
         c.audio.eq_gains = [6, 3, 0, 0, 0];
+        c.downloads.limit_mb = 5;
+        c.downloads.parallel = 4;
+        c.downloads.gentle_disk = false;
         let answers = vec![
+            (DownloadLimit, Shown::Value("5 MB/s".into())),
+            (DownloadsAtOnce, Shown::Value("4".into())),
+            (GentleDisk, Shown::Toggle(false)),
             (UiSounds, Shown::Toggle(false)),
             (Music, Shown::Toggle(false)),
             (SoundPack, Shown::Value("Frost (Winter Ice)".into())),

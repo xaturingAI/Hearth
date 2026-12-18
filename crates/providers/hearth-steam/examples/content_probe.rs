@@ -36,7 +36,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         });
         let t = std::time::Instant::now();
-        let got = install::run(&plan, &cdn, tx, install::Cancel::default()).await?;
+        let got = install::run(&plan, &cdn, tx, install::Cancel::default(), &hearth_core::pace::Pace::unlimited(8)).await?;
         let _ = printer.await;
         println!("installed: {:.1} MB fetched in {:?}", got as f64 / 1e6, t.elapsed());
         return Ok(());

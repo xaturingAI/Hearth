@@ -1,5 +1,11 @@
 # Pick up here (last updated 2026-12-13, evening)
 
+> **2026-12-14: Hearth is on a short break.** The owner is working on the
+> back end first: our proton-cachyos port and NVIDIA on FreeBSD (NVAPI/Reflex,
+> game sound through PulseAudio/PipeWire). See PLAN.md "Current focus" and
+> `.claude/skills/freebsd-gaming-ports/reference/roadmap.md`. Hearth resumes
+> after that; the rest of this page is still accurate for Hearth.
+
 Read this first when you (or Claude) come back. It says where Hearth stands,
 what is open, and how to check things yourself.
 

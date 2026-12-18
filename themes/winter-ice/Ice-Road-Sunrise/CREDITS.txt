@@ -6,3 +6,7 @@ Royalty-free under the Soundimage International Public License
 inside the app: Hearth shows it in Settings → Audio (the theme's
 `music_credit` in theme.toml). Attribution rules:
 https://soundimage.org/attribution-info/
+
+The track is not in the Git repository (the licence does not allow
+hosting it for download). Get it from soundimage.org and put it here:
+  Ice-Road-Sunrise.mp3, Blue-Ridge.mp3

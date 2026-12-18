@@ -2,6 +2,9 @@
 //! Steam client. One code path does install, update, resume and verify:
 //! for every chunk, the bytes already on disk are checked against the
 //! chunk's SHA-1 first, and only missing or different chunks are fetched.
+//! Parts of a resumed file that were never written (holes left by
+//! `set_len`) are not read back. How hard it goes (pieces at once, speed
+//! limit, pushing data to disk) comes from `[downloads]` via [`Pace`].
 //!
 //! CM requests: `CMsgClientGetDepotDecryptionKey`,
 //! `ContentServerDirectory.GetServersForSteamPipe#1` and
@@ -21,10 +24,8 @@ use steam_vent_proto_steam::steammessages_clientserver_2::{CMsgClientGetDepotDec
 use steam_vent_proto_steam::steammessages_contentsystem_steamclient::{
     CContentServerDirectory_GetManifestRequestCode_Request, CContentServerDirectory_GetServersForSteamPipe_Request,
 };
+use hearth_core::pace::{Pace, RateLimit};
 use tokio::sync::{Semaphore, mpsc::UnboundedSender};
-
-/// Parallel chunk downloads.
-pub const PARALLEL: usize = 24;
 
 fn err(msg: impl Into<String>) -> SteamError {
     SteamError::Content(msg.into())
@@ -74,12 +75,18 @@ impl Cdn {
 
     /// GET with retries across servers.
     async fn get(&self, path: &str) -> Result<Vec<u8>> {
+        self.get_paced(path, None).await
+    }
+
+    /// GET with retries; with a limit, the body is read piece by piece and
+    /// each piece waits its turn under the shared speed limit.
+    async fn get_paced(&self, path: &str, limit: Option<&RateLimit>) -> Result<Vec<u8>> {
         let mut last = String::new();
         for attempt in 0..6 {
             let base = &self.bases[attempt % self.bases.len()];
             match self.client.get(format!("{base}{path}")).send().await {
-                Ok(r) if r.status().is_success() => match r.bytes().await {
-                    Ok(b) => return Ok(b.to_vec()),
+                Ok(r) if r.status().is_success() => match read_body(r, limit).await {
+                    Ok(b) => return Ok(b),
                     Err(e) => last = e.to_string(),
                 },
                 Ok(r) if r.status().as_u16() == 401 || r.status().as_u16() == 403 => {
@@ -92,6 +99,54 @@ impl Cdn {
         }
         Err(err(format!("{path}: {last}")))
     }
+}
+
+/// A response body, read whole, or piece by piece under `limit`.
+async fn read_body(mut r: reqwest::Response, limit: Option<&RateLimit>) -> std::result::Result<Vec<u8>, reqwest::Error> {
+    let Some(limit) = limit.filter(|l| l.bytes_per_sec() > 0) else { return Ok(r.bytes().await?.to_vec()) };
+    let mut out = Vec::with_capacity(r.content_length().unwrap_or(0).min(64 << 20) as usize);
+    while let Some(piece) = r.chunk().await? {
+        out.extend_from_slice(&piece);
+        let wait = limit.delay(piece.len());
+        if !wait.is_zero() {
+            tokio::time::sleep(wait).await;
+        }
+    }
+    Ok(out)
+}
+
+/// The byte ranges of `file` that hold data (everything else is a hole:
+/// never written since `set_len`). None when the file system cannot say;
+/// then every range counts as data.
+fn data_ranges(file: &std::fs::File) -> Option<Vec<(u64, u64)>> {
+    use std::os::fd::AsRawFd;
+    let fd = file.as_raw_fd();
+    let len = file.metadata().ok()?.len() as libc::off_t;
+    let mut out = Vec::new();
+    let mut at: libc::off_t = 0;
+    while at < len {
+        // SAFETY: lseek on a file descriptor we own; it only moves the
+        // offset of this fd, which Hearth never uses for reading or writing
+        // (all I/O is positional).
+        let data = unsafe { libc::lseek(fd, at, libc::SEEK_DATA) };
+        if data < 0 {
+            // ENXIO: no data after `at`. Anything else: unknown.
+            return (std::io::Error::last_os_error().raw_os_error() == Some(libc::ENXIO)).then_some(out);
+        }
+        // SAFETY: as above.
+        let hole = unsafe { libc::lseek(fd, data, libc::SEEK_HOLE) };
+        if hole < 0 {
+            return None;
+        }
+        out.push((data as u64, hole as u64));
+        at = hole;
+    }
+    Some(out)
+}
+
+/// Does `[offset, offset + size)` touch any data range?
+fn has_data(ranges: Option<&[(u64, u64)]>, offset: u64, size: u64) -> bool {
+    ranges.is_none_or(|r| r.iter().any(|&(s, e)| s < offset + size && offset < e))
 }
 
 pub async fn depot_key(conn: &Connection, appid: u32, depot: u32) -> Result<[u8; 32]> {
@@ -211,15 +266,27 @@ fn inside(root: &Path, rel: &str) -> bool {
     !rel.starts_with('/') && !rel.split('/').any(|p| p == "..") && root.join(rel).starts_with(root)
 }
 
+/// One game file being written.
+struct Target {
+    file: std::fs::File,
+    /// It was there before this run: chunks may already be right.
+    existed: bool,
+    /// Where it held data before this run (None: unknown, read all).
+    data: Option<Vec<(u64, u64)>>,
+    /// Bytes written this run (for pushing to disk every so often).
+    written: AtomicU64,
+}
+
 /// Downloads/verifies every file of the plan, then writes the Steam
-/// appmanifest so the Steam client also sees the install.
-pub async fn run(plan: &InstallPlan, cdn: &Cdn, progress: UnboundedSender<Progress>, cancel: Cancel) -> Result<u64> {
+/// appmanifest so the Steam client also sees the install. `pace` sets the
+/// pieces at once, the speed limit and how often data is pushed to disk.
+pub async fn run(plan: &InstallPlan, cdn: &Cdn, progress: UnboundedSender<Progress>, cancel: Cancel, pace: &Pace) -> Result<u64> {
     let root = plan.install_dir.clone();
     std::fs::create_dir_all(&root).map_err(|e| err(format!("{}: {e}", root.display())))?;
     let total = plan.size();
     let done = Arc::new(AtomicU64::new(0));
     let downloaded = Arc::new(AtomicU64::new(0));
-    let gate = Arc::new(Semaphore::new(PARALLEL));
+    let gate = Arc::new(Semaphore::new(pace.parallel.max(1)));
     let mut tasks = tokio::task::JoinSet::new();
 
     for (manifest, key) in &plan.depots {
@@ -249,23 +316,26 @@ pub async fn run(plan: &InstallPlan, cdn: &Cdn, progress: UnboundedSender<Progre
                 .truncate(false)
                 .open(&path)
                 .map_err(|e| err(format!("{}: {e}", path.display())))?;
+            // Before anything is written to it: where a resumed file
+            // already has data (unwritten parts need no reading back).
+            let data = if existed { data_ranges(&file) } else { None };
             file.set_len(f.size).map_err(|e| err(format!("{}: {e}", path.display())))?;
             if f.flags & FLAG_EXECUTABLE != 0 {
                 use std::os::unix::fs::PermissionsExt;
                 let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
             }
-            let file = Arc::new(file);
+            let target = Arc::new(Target { file, existed, data, written: AtomicU64::new(0) });
             for chunk in f.chunks.clone() {
                 if cancel.is_cancelled() {
                     break;
                 }
                 let permit = gate.clone().acquire_owned().await.map_err(|e| err(e.to_string()))?;
-                let (file, cdn, key, done, downloaded, progress) =
-                    (file.clone(), cdn.clone(), *key, done.clone(), downloaded.clone(), progress.clone());
+                let (target, cdn, key, done, downloaded, progress, pace) =
+                    (target.clone(), cdn.clone(), *key, done.clone(), downloaded.clone(), progress.clone(), pace.clone());
                 let depot = manifest.depot;
                 tasks.spawn(async move {
                     let _permit = permit;
-                    let r = fetch_chunk(&file, existed, &cdn, depot, &key, &chunk, &downloaded).await;
+                    let r = fetch_chunk(&target, &cdn, depot, &key, &chunk, &downloaded, &pace).await;
                     let d = done.fetch_add(chunk.size as u64, Ordering::Relaxed) + chunk.size as u64;
                     let _ = progress.send(Progress::Working { done: d, total, downloaded: downloaded.load(Ordering::Relaxed) });
                     r
@@ -290,20 +360,13 @@ pub async fn run(plan: &InstallPlan, cdn: &Cdn, progress: UnboundedSender<Progre
 }
 
 /// One chunk: keep it if the bytes on disk already match, else download.
-async fn fetch_chunk(
-    file: &Arc<std::fs::File>,
-    existed: bool,
-    cdn: &Cdn,
-    depot: u32,
-    key: &[u8; 32],
-    chunk: &Chunk,
-    downloaded: &AtomicU64,
-) -> Result<()> {
-    if existed {
-        let (f, c) = (file.clone(), chunk.clone());
+async fn fetch_chunk(t: &Arc<Target>, cdn: &Cdn, depot: u32, key: &[u8; 32], chunk: &Chunk, downloaded: &AtomicU64, pace: &Pace) -> Result<()> {
+    // A chunk lying wholly in a hole was never written: no need to read it.
+    if t.existed && has_data(t.data.as_deref(), chunk.offset, chunk.size as u64) {
+        let (t2, c) = (t.clone(), chunk.clone());
         let ok = tokio::task::spawn_blocking(move || {
             let mut buf = vec![0u8; c.size as usize];
-            f.read_exact_at(&mut buf, c.offset).is_ok() && (format::sha1(&buf) == c.sha || format::adler_steam(&buf) == c.crc)
+            t2.file.read_exact_at(&mut buf, c.offset).is_ok() && (format::sha1(&buf) == c.sha || format::adler_steam(&buf) == c.crc)
         })
         .await
         .unwrap_or(false);
@@ -311,12 +374,21 @@ async fn fetch_chunk(
             return Ok(());
         }
     }
-    let data = cdn.get(&format!("/depot/{depot}/chunk/{}", hex::encode(chunk.sha))).await?;
+    let data = cdn.get_paced(&format!("/depot/{depot}/chunk/{}", hex::encode(chunk.sha)), Some(&pace.limit)).await?;
     downloaded.fetch_add(data.len() as u64, Ordering::Relaxed);
-    let (f, c, key) = (file.clone(), chunk.clone(), *key);
+    let (t, c, key, pace) = (t.clone(), chunk.clone(), *key, pace.clone());
     tokio::task::spawn_blocking(move || -> Result<()> {
         let bytes = format::process_chunk(&data, &key, &c).map_err(|e| err(format!("chunk {}: {e}", hex::encode(c.sha))))?;
-        f.write_all_at(&bytes, c.offset).map_err(|e| err(e.to_string()))
+        t.file.write_all_at(&bytes, c.offset).map_err(|e| err(e.to_string()))?;
+        let len = bytes.len() as u64;
+        let total = t.written.fetch_add(len, Ordering::Relaxed) + len;
+        // Gentle on slow disks: this waits until the file's written data is
+        // on the disk, so the download slows to what the disk can take
+        // instead of piling gigabytes of unwritten data in memory.
+        if pace.sync_due(total, len) {
+            t.file.sync_data().map_err(|e| err(e.to_string()))?;
+        }
+        Ok(())
     })
     .await
     .map_err(|e| err(e.to_string()))?
@@ -377,6 +449,36 @@ mod tests {
         assert_eq!(parsed.name, "UNDERTALE \"test\"");
         assert_eq!(parsed.size_on_disk, Some(1000));
         assert!(parsed.fully_installed());
+    }
+
+    #[test]
+    fn holes_are_not_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let f = std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open(dir.path().join("f")).unwrap();
+        let mb = 1u64 << 20;
+        f.set_len(64 * mb).unwrap();
+        f.write_all_at(&vec![7u8; mb as usize], 8 * mb).unwrap();
+        f.sync_all().unwrap();
+        let ranges = data_ranges(&f);
+        // Every file system Hearth installs to answers (ZFS, UFS, tmpfs).
+        let r = ranges.as_deref().expect("SEEK_DATA works here");
+        assert!(has_data(Some(r), 8 * mb, mb), "the written part is data: {r:?}");
+        assert!(has_data(Some(r), 8 * mb - 10, 20), "a chunk overlapping it counts");
+        // UFS/ZFS may report data at block size; far away is a hole.
+        assert!(!has_data(Some(r), 40 * mb, mb), "never written: a hole {r:?}");
+        assert!(has_data(None, 40 * mb, mb), "unknown: read it");
+        // An empty file has no data at all.
+        let e = std::fs::File::create(dir.path().join("e")).unwrap();
+        assert_eq!(data_ranges(&e), Some(vec![]));
+    }
+
+    #[test]
+    fn has_data_edges() {
+        let r = [(100u64, 200u64)];
+        assert!(!has_data(Some(&r), 0, 100), "ends where data starts");
+        assert!(!has_data(Some(&r), 200, 50), "starts where data ends");
+        assert!(has_data(Some(&r), 199, 1));
+        assert!(!has_data(Some(&[]), 0, 1 << 30));
     }
 
     #[test]

@@ -68,6 +68,9 @@ pub struct Job {
     pub appid: u32,
     /// None: the game's current library, else the one with most space.
     pub library: Option<PathBuf>,
+    /// The speed limit shared with other downloads (rate set from
+    /// `config.downloads` when the job starts).
+    pub limit: Arc<hearth_core::pace::RateLimit>,
 }
 
 /// Installs, updates or verifies (the same thing: only differing chunks
@@ -147,7 +150,8 @@ async fn run_inner(job: Job, events: &UnboundedSender<Event>, cancel: Cancel) ->
             }
         })
     };
-    let r = install::run(&plan, &cdn, tx, cancel).await;
+    let pace = hearth_core::pace::Pace::new(&job.config.downloads, job.limit.clone());
+    let r = install::run(&plan, &cdn, tx, cancel, &pace).await;
     let _ = fwd.await;
     r?;
     // Tell the library about the new/updated install.

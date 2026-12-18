@@ -6,9 +6,11 @@
 //! against the manifest, then it is renamed into place. A stopped install
 //! keeps every finished file, so starting again only redoes the rest.
 //!
-//! Chunks are fetched in the order files first need them, `PARALLEL` at a
-//! time, and kept in memory only while later parts still need them (with a
-//! cap; a dropped chunk is fetched again).
+//! Chunks are fetched in the order files first need them, `pace.parallel`
+//! at a time (`[downloads]` in the config), and kept in memory only while
+//! later parts still need them (with a cap; a dropped chunk is fetched
+//! again). The CDN source waits under the shared speed limit, and files are
+//! pushed to disk every so often when "gentle on slow disks" is on.
 
 use crate::manifest::{Chunk, Guid, Manifest, read_chunk, sha1_of};
 use std::collections::{HashMap, VecDeque};
@@ -17,8 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// Chunk downloads at a time.
-pub const PARALLEL: usize = 8;
+use hearth_core::pace::{Pace, RateLimit};
 /// Chunks kept for later parts, at most (bytes).
 const CACHE_CAP: usize = 768 << 20;
 const PART: &str = "hearthpart";
@@ -162,6 +163,8 @@ pub fn download_size(m: &Manifest, files: &[usize]) -> u64 {
 pub struct Cdn {
     pub http: reqwest::Client,
     pub base_urls: Arc<Vec<String>>,
+    /// The speed limit shared with other downloads.
+    pub limit: Arc<RateLimit>,
 }
 
 impl Cdn {
@@ -171,7 +174,7 @@ impl Cdn {
         for attempt in 0..3 {
             for base in self.base_urls.iter() {
                 match self.http.get(format!("{base}/{path}")).send().await {
-                    Ok(r) if r.status().is_success() => match r.bytes().await {
+                    Ok(r) if r.status().is_success() => match read_body(r, &self.limit).await {
                         Ok(b) => match read_chunk(&b, c) {
                             Ok(data) => return Ok(data),
                             Err(e) => why = e.to_string(),
@@ -188,6 +191,22 @@ impl Cdn {
     }
 }
 
+/// A response body, read whole, or piece by piece under `limit`.
+async fn read_body(mut r: reqwest::Response, limit: &RateLimit) -> Result<Vec<u8>, reqwest::Error> {
+    if limit.bytes_per_sec() == 0 {
+        return Ok(r.bytes().await?.to_vec());
+    }
+    let mut out = Vec::with_capacity(r.content_length().unwrap_or(0).min(64 << 20) as usize);
+    while let Some(piece) = r.chunk().await? {
+        out.extend_from_slice(&piece);
+        let wait = limit.delay(piece.len());
+        if !wait.is_zero() {
+            tokio::time::sleep(wait).await;
+        }
+    }
+    Ok(out)
+}
+
 /// Where chunks come from: the CDN, or (tests) anything else.
 pub trait Source: Clone + Send + Sync + 'static {
     fn chunk(&self, m: Arc<Manifest>, c: Chunk) -> impl std::future::Future<Output = R<Vec<u8>>> + Send;
@@ -200,7 +219,7 @@ impl Source for Cdn {
 }
 
 /// Writes manifest `files` into `dir` from chunks of `src`.
-pub async fn install<S: Source>(m: Arc<Manifest>, src: S, dir: &Path, files: &[usize], cancel: Arc<AtomicBool>, progress: &mut (dyn FnMut(Progress) + Send)) -> R<()> {
+pub async fn install<S: Source>(m: Arc<Manifest>, src: S, dir: &Path, files: &[usize], cancel: Arc<AtomicBool>, pace: &Pace, progress: &mut (dyn FnMut(Progress) + Send)) -> R<()> {
     use futures_util::StreamExt;
     std::fs::create_dir_all(dir).map_err(io(dir))?;
     let map: HashMap<Guid, Chunk> = m.chunks.iter().map(|c| (c.guid, c.clone())).collect();
@@ -237,7 +256,7 @@ pub async fn install<S: Source>(m: Arc<Manifest>, src: S, dir: &Path, files: &[u
                     (g, src.chunk(m, c).await)
                 }
             })
-            .buffered(PARALLEL)
+            .buffered(pace.parallel.max(1))
     };
     tokio::pin!(fetches);
     let mut pending: VecDeque<Guid> = order.into();
@@ -252,6 +271,7 @@ pub async fn install<S: Source>(m: Arc<Manifest>, src: S, dir: &Path, files: &[u
         }
         let tmp = dest.with_file_name(format!("{}.{PART}", dest.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()));
         let mut out = std::io::BufWriter::with_capacity(4 << 20, std::fs::File::create(&tmp).map_err(io(&tmp))?);
+        let mut written = 0u64;
         use sha1::Digest;
         let mut h = sha1::Sha1::new();
         for part in &f.parts {
@@ -287,6 +307,12 @@ pub async fn install<S: Source>(m: Arc<Manifest>, src: S, dir: &Path, files: &[u
             let bytes = data.get(part.offset as usize..end).ok_or_else(|| InstallError::Mismatch { file: f.name.clone() })?;
             h.update(bytes);
             out.write_all(bytes).map_err(io(&tmp))?;
+            written += bytes.len() as u64;
+            // Gentle on slow disks: wait until this much is on the disk.
+            if pace.sync_due(written, bytes.len() as u64) {
+                out.flush().map_err(io(&tmp))?;
+                out.get_ref().sync_data().map_err(io(&tmp))?;
+            }
             let left = uses.get_mut(&part.guid).expect("counted");
             *left -= 1;
             if *left == 0
@@ -384,7 +410,7 @@ mod tests {
         assert_eq!(check(&m, &root, Check::Size, &no, &mut |_| {}).unwrap(), all);
         assert_eq!(download_size(&m, &all), 300);
         let mut last = None;
-        install(m.clone(), src.clone(), &root, &all, Arc::new(AtomicBool::new(false)), &mut |p| last = Some(p)).await.unwrap();
+        install(m.clone(), src.clone(), &root, &all, Arc::new(AtomicBool::new(false)), &Pace::unlimited(8), &mut |p| last = Some(p)).await.unwrap();
         assert_eq!(std::fs::read(root.join("Bin/Game.exe")).unwrap(), b"HEL!?");
         assert_eq!(std::fs::read(root.join("Data/ä.txt")).unwrap(), b"LOWORLD");
         let last = last.unwrap();
@@ -400,7 +426,7 @@ mod tests {
         std::fs::write(root.join("Data/ä.txt"), b"LOWORLX").unwrap();
         assert!(check(&m, &root, Check::Size, &no, &mut |_| {}).unwrap().is_empty());
         assert_eq!(check(&m, &root, Check::Full, &no, &mut |_| {}).unwrap(), [1]);
-        install(m.clone(), src, &root, &[1], Arc::new(AtomicBool::new(false)), &mut |_| {}).await.unwrap();
+        install(m.clone(), src, &root, &[1], Arc::new(AtomicBool::new(false)), &Pace::unlimited(8), &mut |_| {}).await.unwrap();
         assert!(check(&m, &root, Check::Full, &no, &mut |_| {}).unwrap().is_empty());
     }
 
@@ -409,10 +435,10 @@ mod tests {
         let (m, src) = setup();
         let dir = tempfile::tempdir().unwrap();
         src.fail.store(true, Ordering::Relaxed);
-        let r = install(m.clone(), src.clone(), dir.path(), &[0, 1], Arc::new(AtomicBool::new(false)), &mut |_| {}).await;
+        let r = install(m.clone(), src.clone(), dir.path(), &[0, 1], Arc::new(AtomicBool::new(false)), &Pace::unlimited(8), &mut |_| {}).await;
         assert!(matches!(r, Err(InstallError::Download { .. })));
         assert!(!dir.path().join("Bin/Game.exe").exists());
-        let r = install(m.clone(), src, dir.path(), &[0, 1], Arc::new(AtomicBool::new(true)), &mut |_| {}).await;
+        let r = install(m.clone(), src, dir.path(), &[0, 1], Arc::new(AtomicBool::new(true)), &Pace::unlimited(8), &mut |_| {}).await;
         assert!(matches!(r, Err(InstallError::Cancelled)));
         assert!(leftovers(dir.path()).is_empty());
     }
